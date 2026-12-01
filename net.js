@@ -134,7 +134,7 @@
 
   function armTimer() {
     clearTimeout(room.timer);
-    if (room.status === 'playing') room.timer = setTimeout(endRound, Math.max(0, room.endsAt - Date.now() + 250));
+    if (room.status === 'playing' && room.endsAt) room.timer = setTimeout(endRound, Math.max(0, room.endsAt - Date.now() + 250));
   }
 
   function checkRoundEnd() {
@@ -206,7 +206,8 @@
         room.round += 1;
         room.status = 'playing';
         room.startedAt = Date.now() + COUNTDOWN_MS;
-        room.endsAt = room.startedAt + timeLimit * 60 * 1000;
+        // Zeitlimit gibt es nur im Modus "Wenigste Klicks"
+        room.endsAt = room.settings.mode === 'clicks' ? room.startedAt + timeLimit * 60 * 1000 : null;
         armTimer();
         return broadcast();
       }
@@ -214,7 +215,7 @@
       case 'navigate': {
         if (room.status !== 'playing' || d.round !== room.round || p.finished || p.gaveUp) return;
         const now = Date.now();
-        if (now < room.startedAt || now > room.endsAt + 1000) return;
+        if (now < room.startedAt || (room.endsAt && now > room.endsAt + 1000)) return;
         const title = String(d.title || '').slice(0, 256);
         if (!title || norm(title) === norm(p.current)) return;
         p.clicks += 1;
@@ -283,7 +284,7 @@
       peer.on('open', () => {
         role = 'host';
         room = createRoom(code, saved);
-        if (room.status === 'playing' && Date.now() > room.endsAt) room.status = 'results';
+        if (room.status === 'playing' && room.endsAt && Date.now() > room.endsAt) room.status = 'results';
         armTimer();
         joinPlayer(playerId, name, null);
         fire('connected');

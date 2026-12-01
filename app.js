@@ -18,10 +18,10 @@
   if (urlCode) $('#join-code').value = urlCode.toUpperCase();
   $('#name').value = store.get('wr_name', '');
 
-  let S = null;            // letzter Server-Zustand
-  let offset = 0;          // Serverzeit - lokale Zeit
+  let S = null;            // letzter Zustand vom Host
+  let offset = 0;          // Hostzeit - lokale Zeit
   const now = () => Date.now() + offset;
-  let loadedRound = 0;     // Runde, deren Startartikel geladen wurde
+  let loadedRound = 0;
   let stack = [];          // eigener Verlauf für "Zurück"
   let currentTitle = null;
   let busy = false;
@@ -42,13 +42,15 @@
   const norm = (t) => String(t || '').replace(/_/g, ' ').trim().toLowerCase();
   const me = () => S && S.players.find((p) => p.id === playerId);
   const isHost = () => S && S.hostId === playerId;
-  const getName = () => {
-    const n = $('#name').value.trim();
-    store.set('wr_name', n);
-    return n;
-  };
-  function show(view) {
-    for (const v of $$('.view')) v.hidden = v.id !== `view-${view}`;
+  const getName = () => { const n = $('#name').value.trim(); store.set('wr_name', n); return n; };
+  const show = (view) => { for (const v of $$('.view')) v.hidden = v.id !== `view-${view}`; };
+
+  const COLORS = ['#3366cc', '#14866d', '#d73333', '#ac6600', '#6b4ba1', '#0e7490', '#b32424', '#447ff5', '#00af89', '#c2185b'];
+  function avatar(p) {
+    let h = 0;
+    for (const c of p.id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const initial = (p.name.trim()[0] || '?').toUpperCase();
+    return `<span class="avatar" style="background:${COLORS[h % COLORS.length]}">${esc(initial)}</span>`;
   }
 
   // ---------- Wikipedia ----------
@@ -66,31 +68,45 @@
   async function fetchArticle(title) {
     const key = lang() + '|' + norm(title);
     if (cache.has(key)) return cache.get(key);
-    const d = await api({ action: 'parse', page: title, prop: 'text', redirects: 1, disableeditsection: 1, disabletoc: 1, disablelimitreport: 1 });
+    const d = await api({ action: 'parse', page: title, prop: 'text|displaytitle', redirects: 1, disableeditsection: 1, disablelimitreport: 1, useskin: 'vector-2022' });
     if (d.error) throw new Error(d.error.info || 'Artikel nicht gefunden');
-    const res = { title: d.parse.title, html: d.parse.text };
+    const res = { title: d.parse.title, displaytitle: d.parse.displaytitle, html: d.parse.text };
     cache.set(key, res);
     cache.set(lang() + '|' + norm(res.title), res);
     return res;
   }
 
-  // Titel prüfen: existiert? Weiterleitung auflösen, keine Begriffsklärung
   async function resolveTitle(title, l = lang()) {
     const d = await api({ action: 'query', titles: title, redirects: 1, prop: 'pageprops', ppprop: 'disambiguation' }, l);
     const p = d.query && d.query.pages && d.query.pages[0];
-    if (!p || p.missing || p.invalid) return null;
-    if (p.ns !== 0) return null;
+    if (!p || p.missing || p.invalid || p.ns !== 0) return null;
     if (p.pageprops && 'disambiguation' in p.pageprops) return null;
     return p.title;
   }
 
-  const NAMESPACES = /^(datei|file|bild|image|kategorie|category|hilfe|help|wikipedia|wp|spezial|special|portal|vorlage|template|benutzer|user|diskussion|talk|mediawiki|modul|module|draft|entwurf|wikt|wiktionary|commons|s|q|n|b|v|voy|species|meta|mw|de|en|[a-z]{2,3}-?[a-z]*-?diskussion|[a-z ]+ talk)$/i;
+  const infoCache = new Map();
+  function articleInfo(title, l = lang()) {
+    const key = l + '|' + title;
+    if (!infoCache.has(key)) {
+      infoCache.set(key, api({ action: 'query', titles: title, redirects: 1, prop: 'extracts|pageimages', exintro: 1, explaintext: 1, exsentences: 3, pithumbsize: 400 }, l)
+        .then((d) => d.query.pages[0])
+        .catch(() => { infoCache.delete(key); return null; }));
+    }
+    return infoCache.get(key);
+  }
+
+  const NAMESPACES = /^(datei|file|bild|image|kategorie|category|hilfe|help|wikipedia|wp|spezial|special|portal|vorlage|template|benutzer|benutzerin|user|diskussion|talk|mediawiki|modul|module|draft|entwurf|wikt|wiktionary|commons|s|q|n|b|v|voy|species|meta|mw|de|en|[a-z ]+[ -](diskussion|talk))$/i;
 
   function linkTitle(a) {
     const href = a.getAttribute('href') || '';
-    if (a.classList.contains('new')) return null;          // roter Link
-    if (!href.startsWith('/wiki/')) return null;           // extern, Bearbeiten, etc.
-    let t = href.slice(6).split('#')[0].split('?')[0];
+    if (a.classList.contains('new')) return null;             // roter Link
+    let path;
+    const abs = href.match(/^(?:https?:)?\/\/([a-z-]+)\.wikipedia\.org\/wiki\/(.*)$/i);
+    if (href.startsWith('/wiki/')) path = href.slice(6);
+    else if (href.startsWith('./')) path = href.slice(2);
+    else if (abs && abs[1].toLowerCase() === lang()) path = abs[2];
+    else return null;                                         // extern, Bearbeiten, andere Sprache …
+    let t = path.split('#')[0].split('?')[0];
     try { t = decodeURIComponent(t); } catch { return null; }
     t = t.replace(/_/g, ' ').trim();
     if (!t) return null;
@@ -99,35 +115,138 @@
     return t;
   }
 
-  function renderArticle(art) {
-    const box = $('#article');
-    box.innerHTML = art.html;
-    box.querySelectorAll('.mw-editsection, sup.reference, .mw-empty-elt, .noprint.Inline-Template, script, link[rel="mw-deduplicated-inline-style"]').forEach((n) => n.remove());
+  // ---------- Artikel-Rahmen im Original-Wikipedia-Design ----------
+  const TEXT = {
+    de: { sub: 'Aus Wikipedia, der freien Enzyklopädie', art: 'Artikel', talk: 'Diskussion', read: 'Lesen', edit: 'Bearbeiten', hist: 'Versionsgeschichte',
+      foot: 'Der Text ist unter der Lizenz <a data-allow href="https://creativecommons.org/licenses/by-sa/4.0/deed.de" target="_blank" rel="noopener">„Creative-Commons Namensnennung – Weitergabe unter gleichen Bedingungen“</a> verfügbar. Autoren siehe Versionsgeschichte des Artikels auf Wikipedia.' },
+    en: { sub: 'From Wikipedia, the free encyclopedia', art: 'Article', talk: 'Talk', read: 'Read', edit: 'Edit', hist: 'View history',
+      foot: 'Text is available under the <a data-allow href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">Creative Commons Attribution-ShareAlike License 4.0</a>. Authors: see the article history on Wikipedia.' },
+  };
+  const WIKI_MODULES = 'ext.cite.styles|ext.kartographer.style|ext.wikimediamessages.styles|mediawiki.page.gallery.styles|site.styles|skins.vector.styles|wikibase.client.init';
+  const FRAME_CSS = `
+    html, body { background: var(--background-color-base, #fff); }
+    body { overflow-x: hidden; }
+    .mw-page-container { padding: 0 24px; min-width: 0; max-width: 1100px; margin: 0 auto; }
+    .mw-page-container-inner { display: block; }
+    .mw-content-container { max-width: 960px; margin: 0 auto; }
+    .vector-page-titlebar { padding-top: 14px; }
+    #siteSub { display: block; margin-top: 8px; font-size: 0.8125rem; color: var(--color-subtle, #54595d); }
+    .wr-toolbar { display: flex; justify-content: space-between; border-bottom: 1px solid var(--border-color-base, #a2a9b1); margin: 0 0 4px; font-size: .875rem; }
+    .wr-toolbar span { display: inline-block; padding: 6px 2px 5px; margin-right: 14px; color: var(--color-progressive, #36c); }
+    .wr-toolbar span.sel { color: var(--color-base, #202122); border-bottom: 2px solid var(--color-base, #202122); margin-bottom: -1px; }
+    .wr-toolbar span.off { color: var(--color-disabled, #a2a9b1); }
+    a.wr-dead, a.wr-dead:visited, a.wr-dead:hover { color: inherit !important; text-decoration: none !important; cursor: default; background: none !important; }
+    a.wr-dead.new { color: var(--color-destructive, #d73333) !important; }
+    a.wr-link { cursor: pointer; }
+    .wr-hit { background: var(--background-color-success-subtle, #dff2eb) !important; border-radius: 2px; outline: 2px solid var(--border-color-success, #099979); }
+    .wr-foot { margin: 40px 0 28px; padding-top: 12px; border-top: 1px solid var(--border-color-subtle, #c8ccd1); font-size: .75rem; color: var(--color-subtle, #54595d); }
+    .wr-scroll { overflow-x: auto; max-width: 100%; }
+    html { color-scheme: light; }
+    @media (max-width: 720px) {
+      .mw-page-container { padding: 0 14px; }
+      .wr-toolbar span.off { display: none; }
+      .mw-parser-output .infobox, .mw-parser-output table.float-right, .mw-parser-output .float-right,
+      .mw-parser-output figure, .mw-parser-output .thumb, .mw-parser-output .tright, .mw-parser-output .infobox_v2,
+      .mw-parser-output table[style*="float:right"], .mw-parser-output table[style*="float: right"] {
+        float: none !important; clear: both !important; margin: 12px auto !important; max-width: 100% !important;
+      }
+      .mw-parser-output .infobox, .mw-parser-output table[style*="float"] { width: 100% !important; }
+      .mw-parser-output img { max-width: 100%; height: auto; }
+      .firstHeading { font-size: 1.75rem; }
+    }`;
+
+  const frame = $('#wiki-frame');
+  let frameLang = null;
+  let frameReady = null;
+
+  function frameShell(l) {
+    const t = TEXT[l] || TEXT.de;
+    const css = `https://${l}.wikipedia.org/w/load.php?lang=${l}&modules=${encodeURIComponent(WIKI_MODULES)}&only=styles&skin=vector-2022`;
+    return `<!doctype html>
+<html class="client-js vector-feature-limited-width-clientpref-1 vector-feature-limited-width-content-enabled vector-toc-not-available skin-theme-clientpref-day" lang="${l}" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="https://${l}.wikipedia.org/wiki/">
+<link rel="stylesheet" href="${css}"><style>${FRAME_CSS}</style></head>
+<body class="skin-vector skin-vector-search-vue mediawiki ltr sitedir-ltr mw-hide-empty-elt ns-0 ns-subject skin-vector-2022 action-view">
+<div class="mw-page-container"><div class="mw-page-container-inner"><div class="mw-content-container">
+<main id="content" class="mw-body">
+  <header class="mw-body-header vector-page-titlebar"><h1 id="firstHeading" class="firstHeading mw-first-heading"></h1></header>
+  <div class="wr-toolbar"><div><span class="sel">${t.art}</span><span class="off">${t.talk}</span></div><div><span class="sel">${t.read}</span><span class="off">${t.edit}</span><span class="off">${t.hist}</span></div></div>
+  <div id="bodyContent" class="vector-body">
+    <div id="siteSub" class="noprint">${t.sub}</div>
+    <div id="mw-content-text" class="mw-body-content"></div>
+  </div>
+  <footer class="wr-foot">${t.foot}</footer>
+</main></div></div></div></body></html>`;
+  }
+
+  function ensureFrame(l) {
+    if (frameLang === l && frameReady) return frameReady;
+    frameLang = l;
+    frameReady = new Promise((resolve) => {
+      frame.onload = () => {
+        const doc = frame.contentDocument;
+        doc.addEventListener('click', onFrameClick, true);
+        doc.addEventListener('auxclick', (e) => e.preventDefault(), true);
+        resolve(doc);
+      };
+      frame.srcdoc = frameShell(l);
+    });
+    return frameReady;
+  }
+
+  async function renderArticle(art) {
+    const doc = await ensureFrame(lang());
+    // Erst in einem <template> aufbereiten (lädt noch keine Bilder), dann einsetzen
+    const tpl = doc.createElement('template');
+    tpl.innerHTML = art.html;
+    const box = tpl.content;
+    box.querySelectorAll('.mw-editsection, script, .mw-empty-elt').forEach((n) => n.remove());
     for (const a of box.querySelectorAll('a')) {
       const href = a.getAttribute('href') || '';
-      if (href.startsWith('#')) continue; // Sprungmarke innerhalb der Seite
+      if (href.startsWith('#')) continue;                  // Fußnoten & Abschnitte
       const t = linkTitle(a);
-      if (t) { a.dataset.wr = t; a.classList.add('wr-link'); }
+      if (t) { a.dataset.wr = t; a.classList.add('wr-link'); if (norm(t) === norm(S.settings.target)) a.classList.add('wr-target'); }
       else a.classList.add('wr-dead');
       a.removeAttribute('title');
     }
-    for (const img of box.querySelectorAll('img')) img.loading = 'lazy';
-    $('#article-title').textContent = art.title;
-    $('#article-wrap').scrollTop = 0;
-    window.scrollTo(0, 0);
-    if (norm(art.title) === norm(S.settings.target)) $('#article-title').classList.add('is-target');
-    else $('#article-title').classList.remove('is-target');
+    for (const img of box.querySelectorAll('img')) { img.loading = 'lazy'; img.decoding = 'async'; }
+    for (const tbl of box.querySelectorAll('table.wikitable')) {
+      if (tbl.closest('table:not(.wikitable), .infobox') || tbl.parentElement.closest('table')) continue;
+      const w = doc.createElement('div'); w.className = 'wr-scroll';
+      tbl.replaceWith(w); w.appendChild(tbl);
+    }
+    doc.getElementById('mw-content-text').replaceChildren(box);
+    const h1 = doc.getElementById('firstHeading');
+    h1.innerHTML = art.displaytitle && !/<(script|a)\b/i.test(art.displaytitle) ? art.displaytitle : esc(art.title);
+    doc.title = art.title;
+    frame.contentWindow.scrollTo(0, 0);
   }
 
   async function loadArticle(title) {
     $('#article-loading').hidden = false;
     try {
       const art = await fetchArticle(title);
-      renderArticle(art);
+      await renderArticle(art);
       return art;
     } finally {
       $('#article-loading').hidden = true;
     }
+  }
+
+  function onFrameClick(e) {
+    const a = e.target.closest('a');
+    if (!a) return;
+    if (a.hasAttribute('data-allow')) return;            // Lizenz-Link
+    const href = a.getAttribute('href') || '';
+    e.preventDefault();
+    if (href.startsWith('#')) {
+      const doc = frame.contentDocument;
+      const el = doc.getElementById(decodeURIComponent(href.slice(1)));
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (a.dataset.wr) go(a.dataset.wr);
   }
 
   function canPlay() {
@@ -154,22 +273,8 @@
     }
   }
 
-  $('#article').addEventListener('click', (e) => {
-    const a = e.target.closest('a');
-    if (!a) return;
-    const href = a.getAttribute('href') || '';
-    if (href.startsWith('#')) {               // Fußnoten/Abschnitte: nur springen
-      e.preventDefault();
-      const el = document.getElementById(decodeURIComponent(href.slice(1)));
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-    e.preventDefault();
-    if (a.dataset.wr) go(a.dataset.wr);
-  });
-
   $('#btn-back').onclick = () => {
-    if (stack.length < 2) return toast('Du bist am Anfang.');
+    if (stack.length < 2) return toast('Du bist schon am Start.');
     if (!canPlay() || busy) return;
     const prev = stack[stack.length - 2];
     stack.pop();
@@ -177,29 +282,28 @@
   };
 
   function renderTrail() {
-    const p = stack.slice(-6);
-    $('#g-path').innerHTML = (stack.length > 6 ? '<span class="muted">… › </span>' : '') +
-      p.map((t, i) => `<span class="${i === p.length - 1 ? 'cur' : ''}">${esc(t)}</span>`).join('<span class="muted"> › </span>');
+    const el = $('#g-path');
+    el.innerHTML = stack.map((t, i) => `<span class="step${i === stack.length - 1 ? ' cur' : ''}">${esc(t)}</span>`).join('<span class="sep">›</span>');
+    el.scrollLeft = el.scrollWidth;
   }
 
-  // ---------- Zielvorschau ----------
-  async function peek(title) {
+  // ---------- Vorschau ----------
+  async function peek(title, label = 'Ziel') {
+    $('#peek-eyebrow').textContent = label;
     $('#peek-title').textContent = title;
-    $('#peek-text').textContent = 'Lade…';
+    $('#peek-text').textContent = 'Lade …';
     $('#peek-img').hidden = true;
     $('#peek').hidden = false;
-    try {
-      const d = await api({ action: 'query', titles: title, redirects: 1, prop: 'extracts|pageimages', exintro: 1, explaintext: 1, exsentences: 4, pithumbsize: 400 });
-      const p = d.query.pages[0];
-      $('#peek-text').textContent = p.extract || '';
-      if (p.thumbnail) { $('#peek-img').src = p.thumbnail.source; $('#peek-img').hidden = false; }
-    } catch { $('#peek-text').textContent = 'Vorschau nicht verfügbar.'; }
+    const p = await articleInfo(title);
+    if (!p) { $('#peek-text').textContent = 'Vorschau nicht verfügbar.'; return; }
+    $('#peek-text').textContent = p.extract || '';
+    if (p.thumbnail) { $('#peek-img').src = p.thumbnail.source; $('#peek-img').hidden = false; }
   }
   $('#peek-close').onclick = () => ($('#peek').hidden = true);
   $('#peek').onclick = (e) => { if (e.target.id === 'peek') $('#peek').hidden = true; };
-  $('#g-target-peek').onclick = (e) => { e.preventDefault(); if (S) peek(S.settings.target); };
+  $('#g-target-btn').onclick = () => S && peek(S.settings.target);
 
-  // ---------- Socket ----------
+  // ---------- Netzwerk ----------
   const socket = window.Net;
 
   socket.on('state', (st) => {
@@ -208,40 +312,37 @@
     S = st;
     roomCode = st.code;
     store.set('wr_room', roomCode);
-    if (new URLSearchParams(location.search).get('room') !== roomCode) {
-      history.replaceState(null, '', `?room=${roomCode}`);
-    }
+    if (new URLSearchParams(location.search).get('room') !== roomCode) history.replaceState(null, '', `?room=${roomCode}`);
     render(prevStatus);
   });
-
   socket.on('error_msg', (msg) => {
-    toast(msg);
+    toast(msg, 4000);
     if (/nicht gefunden|verloren|wiederhergestellt|Vermittlungsserver/.test(msg) && (!S || !/Vermittlungsserver/.test(msg))) leaveLocal();
   });
-
   socket.on('kicked', () => { leaveLocal(); toast('Du wurdest aus der Lobby entfernt.'); });
   socket.on('closed', () => { leaveLocal(); toast('Der Host hat die Lobby geschlossen.', 4000); });
-  socket.on('disconnect', () => toast('Verbindung verloren – verbinde neu…', 4000));
+  socket.on('disconnect', () => toast('Verbindung verloren – verbinde neu …', 4000));
 
   function leaveLocal() {
     S = null; roomCode = null; loadedRound = 0; stack = []; currentTitle = null;
     store.set('wr_room', null);
     history.replaceState(null, '', location.pathname);
+    $$('.overlay').forEach((o) => (o.hidden = true));
     show('home');
   }
 
   // ---------- Startseite ----------
   $('#btn-create').onclick = () => {
-    if (!getName()) return toast('Bitte zuerst einen Namen eingeben.');
-    toast('Lobby wird erstellt…');
+    if (!getName()) { $('#name').focus(); return toast('Bitte zuerst einen Namen eingeben.'); }
+    toast('Lobby wird erstellt …');
     socket.emit('create_room', { name: getName(), playerId });
   };
   const join = () => {
     const code = $('#join-code').value.trim().toUpperCase();
-    if (!getName()) return toast('Bitte zuerst einen Namen eingeben.');
-    if (code.length !== 4) return toast('Der Code hat 4 Zeichen.');
+    if (!getName()) { $('#name').focus(); return toast('Bitte zuerst einen Namen eingeben.'); }
+    if (code.length !== 4) { $('#join-code').focus(); return toast('Der Code hat 4 Zeichen.'); }
     roomCode = code;
-    toast('Verbinde…');
+    toast('Verbinde …');
     socket.emit('join_room', { code, name: getName(), playerId });
   };
   $('#btn-join').onclick = join;
@@ -251,7 +352,7 @@
   // ---------- Lobby ----------
   $('#btn-copy').onclick = async () => {
     const link = `${location.origin}${location.pathname}?room=${roomCode}`;
-    try { await navigator.clipboard.writeText(link); toast('Link kopiert!'); }
+    try { await navigator.clipboard.writeText(link); toast('Einladungslink kopiert!'); }
     catch { prompt('Link zum Teilen:', link); }
   };
   $('#btn-leave').onclick = () => {
@@ -275,7 +376,7 @@
     try {
       const t = await resolveTitle(raw);
       if (!t) toast(`„${raw}“ gibt es nicht (oder ist eine Begriffsklärung).`);
-      else { socket.emit('update_settings', { [which]: t }); input.value = ''; }
+      else { socket.emit('update_settings', { [which]: t }); input.value = ''; input.blur(); }
     } catch { toast('Wikipedia nicht erreichbar.'); }
     input.disabled = false;
   }
@@ -329,8 +430,8 @@
   }
   $('#btn-random').onclick = () => randomPair(false);
   $('#btn-random-hard').onclick = () => randomPair(true);
-  $('#show-start').onclick = () => S.settings.start && peek(S.settings.start);
-  $('#show-target').onclick = () => S.settings.target && peek(S.settings.target);
+  $('#card-start').onclick = () => S && S.settings.start && peek(S.settings.start, 'Start');
+  $('#card-target').onclick = () => S && S.settings.target && peek(S.settings.target, 'Ziel');
 
   $('#btn-start').onclick = () => socket.emit('start_game');
   $('#lobby-players').addEventListener('click', (e) => {
@@ -339,16 +440,18 @@
   });
 
   // ---------- Spiel ----------
+  $('#btn-menu').onclick = (e) => { e.stopPropagation(); $('#menu').hidden = !$('#menu').hidden; };
+  document.addEventListener('click', () => ($('#menu').hidden = true));
   $('#btn-giveup').onclick = () => { if (confirm('Wirklich aufgeben?')) socket.emit('give_up'); };
   $('#btn-endround').onclick = () => { if (confirm('Runde für alle beenden?')) socket.emit('end_round'); };
   $('#btn-players').onclick = () => $('#sidebar').classList.toggle('open');
   $('#sidebar-close').onclick = () => $('#sidebar').classList.remove('open');
-  $('#finished-overlay').onclick = () => ($('#finished-overlay').hidden = true);
+  $('#fin-close').onclick = () => ($('#finished-overlay').hidden = true);
 
   // ---------- Ergebnis ----------
   $('#btn-again').onclick = () => socket.emit('back_to_lobby');
 
-  // ---------- Rendering ----------
+  // ---------- Darstellung ----------
   const modeName = (m) => (m === 'clicks' ? '🖱 Wenigste Klicks' : '⏱ Auf Zeit');
 
   function render(prevStatus) {
@@ -357,75 +460,98 @@
     else if (S.status === 'playing') renderGame();
     else renderResults();
     if (S.status !== 'playing') { $('#countdown').hidden = true; $('#finished-overlay').hidden = true; }
-    if (prevStatus === 'playing' && S.status === 'results') $('#sidebar').classList.remove('open');
+    if (prevStatus === 'playing' && S.status !== 'playing') $('#sidebar').classList.remove('open');
   }
 
   function playerRow(p, extra = '') {
     const tags = [];
     if (p.id === S.hostId) tags.push('<span class="tag">Host</span>');
     if (p.id === playerId) tags.push('<span class="tag you">Du</span>');
-    if (!p.connected) tags.push('<span class="tag off">offline</span>');
-    return `<li class="${p.connected ? '' : 'offline'}"><span class="pname">${esc(p.name)}</span>${tags.join('')}${extra}</li>`;
+    if (!p.connected) tags.push('<span class="tag">offline</span>');
+    return `<li class="${p.connected ? '' : 'offline'}">${avatar(p)}<span class="pname">${esc(p.name)}</span>${tags.join('')}${extra}</li>`;
+  }
+
+  const shownCards = {};
+  async function renderCard(which, title) {
+    const el = $(`#card-${which}`);
+    if (!title) {
+      shownCards[which] = null;
+      el.className = 'acard empty';
+      el.innerHTML = isHost() ? 'Unten suchen oder 🎲 würfeln' : 'Noch nicht gewählt';
+      return;
+    }
+    const key = lang() + '|' + title;
+    if (shownCards[which] === key) return;
+    shownCards[which] = key;
+    el.className = 'acard set';
+    el.innerHTML = `<div class="acard-body"><div class="acard-title">${esc(title)}</div><div class="acard-text">…</div></div>`;
+    const p = await articleInfo(title);
+    if (shownCards[which] !== key) return;
+    el.innerHTML = `${p && p.thumbnail ? `<img src="${esc(p.thumbnail.source)}" alt="">` : ''}
+      <div class="acard-body"><div class="acard-title">${esc(title)}</div><div class="acard-text">${esc(p && p.extract ? p.extract : '')}</div></div>`;
   }
 
   function renderLobby() {
     show('lobby');
+    const st = S.settings;
     $('#lobby-code').textContent = S.code;
-    $('#player-count').textContent = `(${S.players.length})`;
+    $('#player-count').textContent = S.players.length;
     $('#lobby-players').innerHTML = S.players.map((p) =>
       playerRow(p, isHost() && p.id !== playerId ? `<button class="kick" data-kick="${esc(p.id)}" title="Entfernen">✕</button>` : '')).join('');
-    const st = S.settings;
-    for (const [id, v] of [['#set-mode', st.mode], ['#set-time', String(st.timeLimit)], ['#set-lang', st.lang]]) {
-      $$(`${id} button`).forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.disabled = !isHost(); });
+    $$('#set-mode .mode-card').forEach((b) => { b.classList.toggle('on', b.dataset.v === st.mode); b.disabled = !isHost(); });
+    for (const [id, v] of [['#set-time', String(st.timeLimit)], ['#set-lang', st.lang]]) {
+      $$(`${id} .chip`).forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.disabled = !isHost(); });
     }
-    for (const w of ['start', 'target']) {
-      const chip = $(`#show-${w}`);
-      chip.innerHTML = st[w] ? `📄 ${esc(st[w])}` : '<span class="muted">noch nicht gewählt</span>';
-      chip.classList.toggle('set', !!st[w]);
-      $(`#in-${w}`).hidden = !isHost();
-    }
-    $('#host-hint').textContent = isHost() ? '' : '(nur der Host kann sie ändern)';
+    $('#time-row').hidden = st.mode !== 'clicks';
+    renderCard('start', st.start);
+    renderCard('target', st.target);
+    $('#host-hint').textContent = isHost() ? '' : 'Nur der Host kann Einstellungen ändern';
     $('#btn-start').disabled = !(st.start && st.target);
     $('#wait-host').hidden = isHost();
+  }
+
+  function sortRace(players, mode) {
+    return [...players].sort((a, b) =>
+      (b.finished - a.finished) ||
+      (a.finished && b.finished ? (mode === 'clicks' ? a.clicks - b.clicks || a.time - b.time : a.time - b.time) : 0) ||
+      (a.gaveUp - b.gaveUp) || a.clicks - b.clicks);
   }
 
   function renderGame() {
     show('game');
     const st = S.settings;
     $('#g-target').textContent = st.target;
-    $('#mode-label').textContent = `${modeName(st.mode)} · ${st.timeLimit} min`;
+    $('#mode-label').textContent = st.mode === 'clicks' ? `${modeName(st.mode)} · ${st.timeLimit} min` : modeName(st.mode);
+    $('#g-timer-label').textContent = st.mode === 'clicks' ? 'Restzeit' : 'Zeit';
+    $('#cd-start').textContent = st.start;
+    $('#cd-target').textContent = st.target;
     const m = me();
     $('#g-clicks').textContent = m ? m.clicks : 0;
+    $('#g-players-count').textContent = S.players.length;
 
-    // Neue Runde: Startartikel laden
     if (loadedRound !== S.round) {
       loadedRound = S.round;
       stack = S.me.path && S.me.path.length ? [...S.me.path] : [st.start];
       currentTitle = S.me.current || st.start;
-      $('#article').innerHTML = '';
-      $('#article-title').textContent = '';
-      loadArticle(currentTitle).then(() => renderTrail()).catch((e) => toast('Startartikel konnte nicht geladen werden: ' + e.message));
+      loadArticle(currentTitle).catch((e) => toast('Startartikel konnte nicht geladen werden: ' + e.message));
       renderTrail();
     }
 
-    const sorted = [...S.players].sort((a, b) =>
-      (b.finished - a.finished) ||
-      (a.finished && b.finished ? (st.mode === 'clicks' ? a.clicks - b.clicks || a.time - b.time : a.time - b.time) : 0) ||
-      (a.gaveUp - b.gaveUp) || a.clicks - b.clicks);
-    $('#game-players').innerHTML = sorted.map((p) => {
-      let status = `<span class="pstat">${p.clicks} Klicks</span>`;
-      if (p.finished) status = `<span class="pstat done">✓ ${fmtTime(p.time)} · ${p.clicks}</span>`;
+    $('#game-players').innerHTML = sortRace(S.players, st.mode).map((p) => {
+      let status = `<span class="pstat">${p.clicks} ${p.clicks === 1 ? 'Klick' : 'Klicks'}</span>`;
+      if (p.finished) status = `<span class="pstat done">✓ ${st.mode === 'clicks' ? `${p.clicks} Klicks` : fmtTime(p.time)}</span>`;
       else if (p.gaveUp) status = `<span class="pstat gave">aufgegeben</span>`;
       return playerRow(p, status);
     }).join('');
 
-    $('#btn-giveup').hidden = !m || m.finished || m.gaveUp;
-    $('#btn-back').disabled = !m || m.finished || m.gaveUp;
+    const out = !m || m.finished || m.gaveUp;
+    $('#btn-giveup').hidden = out;
+    $('#btn-back').disabled = out;
+    $('#btn-menu').hidden = out && !isHost();
 
     if (m && m.finished && finishShownRound !== S.round) {
       finishShownRound = S.round;
-      $('#fin-title').textContent = '🎉 Geschafft!';
-      $('#fin-text').textContent = `${fmtTime(m.time)} Minuten · ${m.clicks} Klicks`;
+      $('#fin-text').textContent = `${fmtTime(m.time)} min · ${m.clicks} ${m.clicks === 1 ? 'Klick' : 'Klicks'}`;
       $('#finished-overlay').hidden = false;
     }
     tick();
@@ -434,20 +560,27 @@
   function renderResults() {
     show('results');
     const st = S.settings;
-    $('#r-summary').innerHTML = `${esc(st.start)} → <b>${esc(st.target)}</b> · ${modeName(st.mode)}`;
+    $('#r-summary').innerHTML = `<b>${esc(st.start)}</b> → <b>${esc(st.target)}</b><br>${modeName(st.mode)}`;
     const byId = Object.fromEntries(S.players.map((p) => [p.id, p]));
-    let place = 0;
-    $('#r-list').innerHTML = (S.ranking || []).map((id) => {
-      const p = byId[id];
+    const ranked = (S.ranking || []).map((id) => byId[id]).filter(Boolean);
+    const winners = ranked.filter((p) => p.finished);
+    const res = (p) => st.mode === 'clicks' ? `${p.clicks} Klicks · ${fmtTime(p.time)}` : `${fmtTime(p.time)} · ${p.clicks} Klicks`;
+
+    const pod = [winners[1], winners[0], winners[2]].map((p, i) => {
       if (!p) return '';
-      const medal = p.finished ? ['🥇', '🥈', '🥉'][place] || `${place + 1}.` : '–';
-      if (p.finished) place++;
-      const res = p.finished
-        ? `<b>${fmtTime(p.time)}</b> · ${p.clicks} Klicks`
-        : `<span class="muted">${p.gaveUp ? 'aufgegeben' : 'nicht geschafft'} · ${p.clicks} Klicks</span>`;
-      const path = (p.path || []).map((t) => `<span>${esc(t)}</span>`).join('<i>›</i>');
-      return `<li class="${p.finished ? 'won' : ''}">
-        <div class="rhead"><span class="medal">${medal}</span><span class="pname">${esc(p.name)}${p.id === playerId ? ' <span class="tag you">Du</span>' : ''}</span><span class="rres">${res}</span></div>
+      const place = [2, 1, 3][i];
+      return `<div class="pod pod-${place}">${avatar(p)}<div class="pod-name">${esc(p.name)}</div><div class="pod-res">${res(p)}</div><div class="pod-block">${place}</div></div>`;
+    }).join('');
+    $('#podium').innerHTML = pod;
+    $('#podium').hidden = !winners.length;
+
+    let place = 0;
+    $('#r-list').innerHTML = ranked.map((p) => {
+      const rank = p.finished ? ++place : '–';
+      const r = p.finished ? `<b>${res(p)}</b>` : `<span class="muted">${p.gaveUp ? 'aufgegeben' : 'nicht geschafft'} · ${p.clicks} Klicks</span>`;
+      const path = (p.path || []).map((t, i, a) => `<span class="${p.finished && i === a.length - 1 ? 'hit' : ''}">${esc(t)}</span>`).join('<i>›</i>');
+      return `<li class="${p.finished ? '' : 'lost'}">
+        <div class="rhead"><span class="rank">${rank}</span>${avatar(p)}<span class="pname">${esc(p.name)}</span>${p.id === playerId ? '<span class="tag you">Du</span>' : ''}<span class="rres">${r}</span></div>
         <div class="rpath">${path}</div></li>`;
     }).join('');
     $('#r-wait').hidden = isHost();
@@ -459,14 +592,22 @@
     const cd = $('#countdown');
     if (t < S.startedAt) {
       cd.hidden = false;
-      $('#countdown-num').textContent = Math.ceil((S.startedAt - t) / 1000);
-    } else {
-      cd.hidden = true;
-    }
-    const left = S.endsAt - Math.max(t, S.startedAt);
+      const n = String(Math.ceil((S.startedAt - t) / 1000));
+      if ($('#countdown-num').textContent !== n) {
+        const el = $('#countdown-num');
+        el.textContent = n; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+      }
+    } else cd.hidden = true;
     const el = $('#g-timer');
-    el.textContent = fmtTime(left);
-    el.classList.toggle('warn', left < 60000);
+    if (S.endsAt) {
+      const left = S.endsAt - Math.max(t, S.startedAt);
+      el.textContent = fmtTime(left);
+      el.classList.toggle('warn', left < 60000);
+    } else {
+      const m = me();
+      el.textContent = fmtTime(m && m.finished ? m.time : t - S.startedAt);
+      el.classList.remove('warn');
+    }
   }
   setInterval(tick, 250);
 
@@ -474,7 +615,7 @@
   if (urlCode && urlCode.toUpperCase() !== roomCode) roomCode = store.get('wr_name') ? urlCode.toUpperCase() : null;
   show('home');
   if (roomCode) {
-    toast('Verbinde…');
+    toast('Verbinde …');
     if (socket.canResumeHost(roomCode)) socket.emit('resume_host', { name: getName(), playerId });
     else socket.emit('join_room', { code: roomCode, name: getName(), playerId });
   }

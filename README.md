@@ -6,8 +6,8 @@ Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
 
 ## Funktionen
 - **Lobbys** mit 4-stelligem Code oder Einladungslink (`?room=CODE`), bis zu 20 Spieler
-- **Modi:** ⏱ *Auf Zeit* (schnellster gewinnt) und 🖱 *Wenigste Klicks* (Gleichstand → Zeit)
-- **Zeitlimit** 3 / 5 / 10 / 15 / 30 Minuten
+- **Modi:** ⏱ *Auf Zeit* (schnellster gewinnt, kein Zeitlimit) und 🖱 *Wenigste Klicks* (Gleichstand → Zeit, Zeitlimit 3 / 5 / 10 / 15 / 30 Minuten)
+- Artikel im **Original-Wikipedia-Design** (Vector 2022, echte Wikipedia-Styles)
 - Deutsche oder englische Wikipedia
 - Start/Ziel: selbst eingeben (mit Vorschlägen), zufällig aus bekannten Artikeln oder komplett zufällig
 - Live-Rangliste, Countdown, „Zurück“ (zählt als Klick), Aufgeben, Ergebnis mit dem Weg jedes Spielers
