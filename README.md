@@ -17,7 +17,7 @@ Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
 ## Online stellen (GitHub Pages)
 1. Im Repository: **Settings → Pages**
 2. *Source:* „Deploy from a branch“, Branch `main`, Ordner `/ (root)`, **Save**
-3. Nach ca. 1 Minute läuft das Spiel unter `https://lennardoetker-star.github.io/wikirace/`
+3. Nach ca. 1 Minute läuft das Spiel unter `https://lennardoetker-star.github.io/Wikirace/`
 
 ## Wie funktioniert das ohne Server?
 - Der Browser des **Hosts** verwaltet die Lobby (Einstellungen, Klicks, Zeiten, Rangliste).
