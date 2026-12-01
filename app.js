@@ -164,7 +164,9 @@
   };
   const WIKI_MODULES = 'ext.cite.styles|ext.kartographer.style|ext.wikimediamessages.styles|mediawiki.page.gallery.styles|site.styles|skins.vector.styles|wikibase.client.init';
   const FRAME_CSS = `
-    html, body { background: var(--background-color-base, #fff); overflow-x: hidden; overscroll-behavior-x: none; max-width: 100%; }
+    html, body { background: var(--background-color-base, #fff); overflow-x: hidden; overscroll-behavior: none; max-width: 100%; -webkit-text-size-adjust: 100%; }
+    body { -webkit-tap-highlight-color: transparent; }
+    a, img { -webkit-touch-callout: none; -webkit-user-drag: none; }
     html, body, body * { touch-action: pan-y; }
     .mw-parser-output { overflow-x: hidden; }
     .mw-parser-output table, .mw-parser-output img, .mw-parser-output figure, .mw-parser-output .thumbinner { max-width: 100% !important; }
@@ -725,6 +727,32 @@
     }
   }
   setInterval(tick, 250);
+
+  // ---------- Als App installieren ----------
+  const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+  let installEvt = null;
+  if (!standalone) {
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (ios) {
+      $('#install-hint').innerHTML = 'Unten auf <b>Teilen</b> tippen, dann <b>„Zum Home-Bildschirm“</b>';
+      $('#btn-install').hidden = true;
+      $('#install-box').hidden = false;
+    }
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault(); installEvt = e;
+      $('#btn-install').hidden = false;
+      $('#install-box').hidden = false;
+    });
+  }
+  $('#btn-install').onclick = async () => {
+    if (!installEvt) return;
+    installEvt.prompt();
+    await installEvt.userChoice.catch(() => {});
+    installEvt = null;
+    $('#install-box').hidden = true;
+  };
+  window.addEventListener('appinstalled', () => ($('#install-box').hidden = true));
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   // Nach Neuladen wieder in die Lobby; mit Link direkt beitreten, wenn ein Name gespeichert ist
   if (urlCode && urlCode.toUpperCase() !== roomCode) roomCode = store.get('wr_name') ? urlCode.toUpperCase() : null;

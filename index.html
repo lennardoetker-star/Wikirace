@@ -14,7 +14,14 @@
     })();
   </script>
   <title>Wikirace</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2336c'/%3E%3Ctext x='32' y='46' font-family='Georgia,serif' font-size='40' text-anchor='middle' fill='white'%3EW%3C/text%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/favicon-64.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Wikirace">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -44,6 +51,12 @@
           <input id="join-code" maxlength="4" placeholder="CODE" class="code-input" autocapitalize="characters" spellcheck="false">
           <button id="btn-join" class="btn">Beitreten</button>
         </div>
+      </div>
+
+      <div id="install-box" class="install-box" hidden>
+        <div class="install-icon"><img src="icons/icon-192.png" alt=""></div>
+        <div class="install-text"><b>Als App installieren</b><br><span id="install-hint" class="muted small">Startet im Vollbild – ohne Browserleiste</span></div>
+        <button id="btn-install" class="btn btn-small">Installieren</button>
       </div>
 
       <div class="how">

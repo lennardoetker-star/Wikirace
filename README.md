@@ -19,6 +19,12 @@ Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
 2. *Source:* „Deploy from a branch“, Branch `main`, Ordner `/ (root)`, **Save**
 3. Nach ca. 1 Minute läuft das Spiel unter `https://lennardoetker-star.github.io/Wikirace/`
 
+## Als App installieren
+- **iPhone/iPad (Safari):** Teilen → „Zum Home-Bildschirm“
+- **Android (Chrome):** Auf der Startseite „Installieren“ tippen oder Menü ⋮ → „App installieren“
+
+Dann startet Wikirace im Vollbild ohne Browserleiste. Die Seite steht fest (kein Verschieben, kein Zoomen), nur der Inhalt scrollt senkrecht.
+
 ## Wie funktioniert das ohne Server?
 - Der Browser des **Hosts** verwaltet die Lobby (Einstellungen, Klicks, Zeiten, Rangliste).
 - Die anderen verbinden sich per **WebRTC** direkt mit dem Host. Zum ersten Kennenlernen nutzt
