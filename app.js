@@ -200,11 +200,7 @@
   $('#g-target-peek').onclick = (e) => { e.preventDefault(); if (S) peek(S.settings.target); };
 
   // ---------- Socket ----------
-  const socket = io();
-
-  socket.on('connect', () => {
-    if (roomCode) socket.emit('join_room', { code: roomCode, name: getName(), playerId });
-  });
+  const socket = window.Net;
 
   socket.on('state', (st) => {
     offset = st.serverNow - Date.now();
@@ -220,10 +216,11 @@
 
   socket.on('error_msg', (msg) => {
     toast(msg);
-    if (msg.includes('nicht gefunden') && !S) { roomCode = null; store.set('wr_room', null); show('home'); }
+    if (/nicht gefunden|verloren|wiederhergestellt|Vermittlungsserver/.test(msg) && (!S || !/Vermittlungsserver/.test(msg))) leaveLocal();
   });
 
   socket.on('kicked', () => { leaveLocal(); toast('Du wurdest aus der Lobby entfernt.'); });
+  socket.on('closed', () => { leaveLocal(); toast('Der Host hat die Lobby geschlossen.', 4000); });
   socket.on('disconnect', () => toast('Verbindung verloren – verbinde neu…', 4000));
 
   function leaveLocal() {
@@ -236,6 +233,7 @@
   // ---------- Startseite ----------
   $('#btn-create').onclick = () => {
     if (!getName()) return toast('Bitte zuerst einen Namen eingeben.');
+    toast('Lobby wird erstellt…');
     socket.emit('create_room', { name: getName(), playerId });
   };
   const join = () => {
@@ -243,6 +241,7 @@
     if (!getName()) return toast('Bitte zuerst einen Namen eingeben.');
     if (code.length !== 4) return toast('Der Code hat 4 Zeichen.');
     roomCode = code;
+    toast('Verbinde…');
     socket.emit('join_room', { code, name: getName(), playerId });
   };
   $('#btn-join').onclick = join;
@@ -255,7 +254,10 @@
     try { await navigator.clipboard.writeText(link); toast('Link kopiert!'); }
     catch { prompt('Link zum Teilen:', link); }
   };
-  $('#btn-leave').onclick = () => { socket.emit('leave'); leaveLocal(); };
+  $('#btn-leave').onclick = () => {
+    if (isHost() && S.players.length > 1 && !confirm('Wenn du als Host gehst, wird die Lobby für alle geschlossen. Trotzdem verlassen?')) return;
+    socket.emit('leave'); leaveLocal();
+  };
 
   for (const [id, key] of [['#set-mode', 'mode'], ['#set-time', 'timeLimit'], ['#set-lang', 'lang']]) {
     $(id).addEventListener('click', (e) => {
@@ -468,9 +470,12 @@
   }
   setInterval(tick, 250);
 
-  // Direkt mit Code aus dem Link beitreten, wenn ein Name gespeichert ist
-  if (!roomCode && urlCode && store.get('wr_name')) {
-    roomCode = urlCode.toUpperCase();
+  // Nach Neuladen wieder in die Lobby; mit Link direkt beitreten, wenn ein Name gespeichert ist
+  if (urlCode && urlCode.toUpperCase() !== roomCode) roomCode = store.get('wr_name') ? urlCode.toUpperCase() : null;
+  show('home');
+  if (roomCode) {
+    toast('Verbinde…');
+    if (socket.canResumeHost(roomCode)) socket.emit('resume_host', { name: getName(), playerId });
+    else socket.emit('join_room', { code: roomCode, name: getName(), playerId });
   }
-  if (!roomCode) show('home');
 })();

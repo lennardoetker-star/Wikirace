@@ -2,6 +2,8 @@
 
 Wikipedia-Rennen mit Freunden: Alle starten im selben Artikel und müssen nur über Links den Zielartikel erreichen.
 
+Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
+
 ## Funktionen
 - **Lobbys** mit 4-stelligem Code oder Einladungslink (`?room=CODE`), bis zu 20 Spieler
 - **Modi:** ⏱ *Auf Zeit* (schnellster gewinnt) und 🖱 *Wenigste Klicks* (Gleichstand → Zeit)
@@ -9,25 +11,26 @@ Wikipedia-Rennen mit Freunden: Alle starten im selben Artikel und müssen nur ü
 - Deutsche oder englische Wikipedia
 - Start/Ziel: selbst eingeben (mit Vorschlägen), zufällig aus bekannten Artikeln oder komplett zufällig
 - Live-Rangliste, Countdown, „Zurück“ (zählt als Klick), Aufgeben, Ergebnis mit dem Weg jedes Spielers
-- Wiederverbinden nach Neuladen, Host-Übergabe wenn der Host geht, Spieler entfernen
+- Neuladen der Seite (auch beim Host) mitten im Spiel ist kein Problem
 - Läuft am Handy und am PC, Dark Mode
 
-## Lokal starten
-```bash
-npm install
-npm start        # http://localhost:3000
-```
-Freunde im selben WLAN öffnen `http://<deine-IP>:3000`.
+## Online stellen (GitHub Pages)
+1. Im Repository: **Settings → Pages**
+2. *Source:* „Deploy from a branch“, Branch `main`, Ordner `/ (root)`, **Save**
+3. Nach ca. 1 Minute läuft das Spiel unter `https://lennardoetker-star.github.io/wikirace/`
 
-## Online stellen (kostenlos, z. B. Render.com)
-GitHub Pages reicht hier **nicht**, weil die Lobbys einen laufenden Server brauchen.
-1. Auf https://render.com mit GitHub anmelden
-2. **New → Blueprint** → dieses Repository wählen → **Apply** (die Einstellungen stehen schon in `render.yaml`)
-3. Nach dem Deploy die angezeigte `https://….onrender.com`-Adresse an Freunde schicken
+## Wie funktioniert das ohne Server?
+- Der Browser des **Hosts** verwaltet die Lobby (Einstellungen, Klicks, Zeiten, Rangliste).
+- Die anderen verbinden sich per **WebRTC** direkt mit dem Host. Zum ersten Kennenlernen nutzt
+  [PeerJS](https://peerjs.com) seinen kostenlosen öffentlichen Vermittlungsserver, danach läuft alles direkt.
+- Die Artikel lädt jeder Browser selbst über die Wikipedia-API.
 
-Hinweis Free-Plan: Der Server schläft nach ~15 min ohne Besucher ein; der erste Aufruf dauert dann ~30–60 s.
-Railway, Fly.io oder ein eigener kleiner VPS funktionieren genauso.
+**Gut zu wissen:**
+- Schließt der Host die Seite oder verlässt die Lobby, ist sie für alle beendet. Neuladen ist dagegen okay.
+- In seltenen Fällen (manche Firmen-/Schulnetze) klappt die direkte Verbindung nicht. Dann hilft meist ein anderes WLAN oder mobiles Internet.
 
-## Aufbau
-- `server.js` – Express + Socket.io: Lobbys, Einstellungen, Klicks zählen, Zeit messen, Rangliste
-- `public/` – Oberfläche; jeder Browser lädt die Artikel selbst direkt über die Wikipedia-API
+## Dateien
+- `index.html`, `style.css` – Oberfläche
+- `app.js` – Spielablauf im Browser, Wikipedia-Artikel laden und anzeigen
+- `net.js` – Lobby-Logik des Hosts und Verbindung über PeerJS
+- `articles.js` – bekannte Artikel für die Zufallsauswahl

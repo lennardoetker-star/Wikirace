@@ -1,0 +1,412 @@
+/* Wikirace – Netzwerk ohne eigenen Server
+ * Der Browser des Hosts verwaltet die Lobby (Klicks, Zeiten, Rangliste).
+ * Die anderen Spieler verbinden sich über PeerJS/WebRTC direkt mit ihm.
+ * Nach außen bietet `window.Net` dieselbe Schnittstelle wie vorher Socket.io:
+ *   Net.on(event, handler)  und  Net.emit(event, data)
+ */
+(() => {
+  const PREFIX = 'wikirace-lobby-v1-';
+  const PEER_OPTS = window.WR_PEER_OPTS || { debug: 1 };
+  const COUNTDOWN_MS = 3000;
+  const MAX_PLAYERS = 20;
+  const PING_MS = 4000;
+  const TIMEOUT_MS = 15000;
+  const HOST_SAVE_KEY = 'wr_hostroom';
+
+  const handlers = {};
+  const fire = (t, d) => (handlers[t] || []).forEach((h) => { try { h(d); } catch (e) { console.error(e); } });
+
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+    set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  };
+
+  let peer = null;      // eigener Peer
+  let conn = null;      // Gast: Verbindung zum Host
+  let room = null;      // Host: Lobby-Zustand
+  let role = null;      // 'host' | 'guest'
+  let me = null;        // { playerId, name, code }
+  let left = false;     // absichtlich verlassen → nicht neu verbinden
+  let timers = [];
+  let retries = 0;
+  let gen = 0;
+  let pending = [];     // Gast: Nachrichten, die während einer Verbindungspause anfallen          // jede Verbindungsrunde bekommt eine Nummer; alte Runden werden ignoriert
+
+  const later = (fn, ms) => { const t = setTimeout(fn, ms); timers.push(t); return t; };
+  const every = (fn, ms) => { const t = setInterval(fn, ms); timers.push(t); return t; };
+
+  function stopAll() {
+    gen++;
+    timers.forEach((t) => { clearTimeout(t); clearInterval(t); });
+    timers = [];
+    if (room) clearTimeout(room.timer);
+    try { conn && conn.close(); } catch {}
+    try { peer && peer.destroy(); } catch {}
+    peer = null; conn = null; room = null; role = null;
+  }
+
+  function makeCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const a = new Uint32Array(4);
+    crypto.getRandomValues(a);
+    return [...a].map((n) => chars[n % chars.length]).join('');
+  }
+
+  const norm = (t) => String(t || '').replace(/_/g, ' ').trim().toLowerCase();
+  const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 20) || 'Spieler';
+
+  // ======================= Host: Lobby-Logik =======================
+  function newPlayer(id, name) {
+    return {
+      id, name: cleanName(name), conn: null, local: false, connected: true, lastSeen: Date.now(),
+      clicks: 0, path: [], current: null, finished: false, gaveUp: false, time: null,
+    };
+  }
+
+  function createRoom(code, saved) {
+    const r = {
+      code, hostId: me.playerId, status: 'lobby', round: 0,
+      settings: { mode: 'speed', timeLimit: 10, lang: 'de', start: null, target: null },
+      players: new Map(), startedAt: null, endsAt: null, timer: null,
+    };
+    if (saved && saved.code === code) {
+      Object.assign(r, { status: saved.status, round: saved.round, settings: saved.settings, startedAt: saved.startedAt, endsAt: saved.endsAt });
+      for (const p of saved.players) {
+        r.players.set(p.id, { ...newPlayer(p.id, p.name), ...p, conn: null, local: false, connected: false, lastSeen: Date.now() });
+      }
+    }
+    return r;
+  }
+
+  function send(p, t, d) {
+    if (p.local) setTimeout(() => fire(t, d), 0);
+    else if (p.conn && p.conn.open) { try { p.conn.send({ t, d }); } catch {} }
+  }
+
+  function ranking() {
+    const ps = [...room.players.values()];
+    const done = ps.filter((p) => p.finished);
+    const rest = ps.filter((p) => !p.finished);
+    if (room.settings.mode === 'clicks') done.sort((a, b) => a.clicks - b.clicks || a.time - b.time);
+    else done.sort((a, b) => a.time - b.time || a.clicks - b.clicks);
+    rest.sort((a, b) => a.clicks - b.clicks);
+    return [...done, ...rest].map((p) => p.id);
+  }
+
+  function publicState() {
+    const playing = room.status === 'playing';
+    return {
+      code: room.code, hostId: room.hostId, status: room.status, settings: room.settings,
+      startedAt: room.startedAt, endsAt: room.endsAt, serverNow: Date.now(), round: room.round,
+      ranking: room.status === 'results' ? ranking() : null,
+      players: [...room.players.values()].map((p) => ({
+        id: p.id, name: p.name, connected: p.connected,
+        clicks: p.clicks, finished: p.finished, gaveUp: p.gaveUp, time: p.time,
+        path: playing ? null : p.path,       // Wege erst nach der Runde zeigen
+        current: playing ? null : p.current,
+      })),
+    };
+  }
+
+  function save() {
+    store.set(HOST_SAVE_KEY, {
+      code: room.code, status: room.status, round: room.round, settings: room.settings,
+      startedAt: room.startedAt, endsAt: room.endsAt,
+      players: [...room.players.values()].map(({ conn, local, connected, lastSeen, ...rest }) => rest),
+    });
+  }
+
+  function broadcast() {
+    if (!room) return;
+    const base = publicState();
+    for (const p of room.players.values()) {
+      send(p, 'state', { ...base, me: { id: p.id, path: p.path, current: p.current } });
+    }
+    save();
+  }
+
+  function endRound() {
+    if (room.status !== 'playing') return;
+    clearTimeout(room.timer);
+    room.status = 'results';
+    broadcast();
+  }
+
+  function armTimer() {
+    clearTimeout(room.timer);
+    if (room.status === 'playing') room.timer = setTimeout(endRound, Math.max(0, room.endsAt - Date.now() + 250));
+  }
+
+  function checkRoundEnd() {
+    if (room.status !== 'playing') return;
+    const active = [...room.players.values()].filter((p) => p.connected);
+    if (active.length && active.every((p) => p.finished || p.gaveUp)) endRound();
+  }
+
+  function removePlayer(id) {
+    room.players.delete(id);
+    checkRoundEnd();
+    broadcast();
+  }
+
+  function joinPlayer(playerId, name, c) {
+    const id = typeof playerId === 'string' && playerId.length <= 64 ? playerId : String(Math.random()).slice(2);
+    let p = room.players.get(id);
+    if (p) {
+      if (name) p.name = cleanName(name);
+      if (p.conn && p.conn !== c) { try { p.conn.close(); } catch {} }
+    } else {
+      if (room.players.size >= MAX_PLAYERS) {
+        if (c) { c.send({ t: 'error_msg', d: 'Die Lobby ist voll.' }); later(() => c.close(), 300); }
+        return null;
+      }
+      p = newPlayer(id, name);
+      if (room.status !== 'lobby') p.gaveUp = true; // spielt ab der nächsten Runde mit
+      room.players.set(id, p);
+    }
+    p.conn = c || null;
+    p.local = !c;
+    p.connected = true;
+    p.lastSeen = Date.now();
+    broadcast();
+    return p;
+  }
+
+  function handle(pid, type, d = {}) {
+    const p = room && room.players.get(pid);
+    if (!p) return;
+    p.lastSeen = Date.now();
+    const isHost = pid === room.hostId;
+    const fail = (msg) => send(p, 'error_msg', msg);
+
+    switch (type) {
+      case 'ping': return;
+      case 'rename': p.name = cleanName(d); return broadcast();
+
+      case 'update_settings': {
+        if (!isHost || room.status === 'playing') return;
+        const s = room.settings;
+        if (['speed', 'clicks'].includes(d.mode)) s.mode = d.mode;
+        if ([3, 5, 10, 15, 20, 30].includes(Number(d.timeLimit))) s.timeLimit = Number(d.timeLimit);
+        if (['de', 'en'].includes(d.lang) && d.lang !== s.lang) { s.lang = d.lang; s.start = null; s.target = null; }
+        if ('start' in d) s.start = d.start ? String(d.start).slice(0, 256) : null;
+        if ('target' in d) s.target = d.target ? String(d.target).slice(0, 256) : null;
+        return broadcast();
+      }
+
+      case 'start_game': {
+        if (!isHost || room.status === 'playing') return;
+        const { start, target, timeLimit } = room.settings;
+        if (!start || !target) return fail('Start- und Zielartikel festlegen.');
+        if (norm(start) === norm(target)) return fail('Start und Ziel müssen verschieden sein.');
+        for (const [id, x] of room.players) {
+          if (!x.connected) { room.players.delete(id); continue; }
+          Object.assign(x, { clicks: 0, path: [start], current: start, finished: false, gaveUp: false, time: null });
+        }
+        room.round += 1;
+        room.status = 'playing';
+        room.startedAt = Date.now() + COUNTDOWN_MS;
+        room.endsAt = room.startedAt + timeLimit * 60 * 1000;
+        armTimer();
+        return broadcast();
+      }
+
+      case 'navigate': {
+        if (room.status !== 'playing' || d.round !== room.round || p.finished || p.gaveUp) return;
+        const now = Date.now();
+        if (now < room.startedAt || now > room.endsAt + 1000) return;
+        const title = String(d.title || '').slice(0, 256);
+        if (!title || norm(title) === norm(p.current)) return;
+        p.clicks += 1;
+        p.path.push(title);
+        p.current = title;
+        if (norm(title) === norm(room.settings.target)) { p.finished = true; p.time = now - room.startedAt; }
+        broadcast();
+        return checkRoundEnd();
+      }
+
+      case 'give_up':
+        if (room.status !== 'playing' || p.finished) return;
+        p.gaveUp = true;
+        broadcast();
+        return checkRoundEnd();
+
+      case 'end_round': if (isHost) endRound(); return;
+
+      case 'back_to_lobby':
+        if (!isHost || room.status !== 'results') return;
+        room.status = 'lobby';
+        return broadcast();
+
+      case 'kick': {
+        if (!isHost || d === pid || !room.players.has(d)) return;
+        const k = room.players.get(d);
+        send(k, 'kicked');
+        const c = k.conn;
+        later(() => { try { c && c.close(); } catch {} }, 300);
+        return removePlayer(d);
+      }
+
+      case 'leave':
+        if (isHost) {
+          for (const x of room.players.values()) if (!x.local) send(x, 'closed');
+          store.set(HOST_SAVE_KEY, null);
+          left = true;
+          setTimeout(stopAll, 300);
+        } else {
+          try { p.conn && p.conn.close(); } catch {}
+          removePlayer(pid);
+        }
+    }
+  }
+
+  function guestGone(pid, c) {
+    const p = room && room.players.get(pid);
+    if (!p || p.local || (c && p.conn !== c)) return;
+    if (!p.connected) return;
+    p.connected = false;
+    p.conn = null;
+    broadcast();
+    checkRoundEnd();
+  }
+
+  function startHost({ name, playerId, resume }) {
+    stopAll();
+    left = false;
+    const saved = resume ? store.get(HOST_SAVE_KEY) : null;
+    const code = saved ? saved.code : makeCode();
+    me = { playerId, name, code };
+    let tries = 0;
+
+    const open = () => {
+      peer = new Peer(PREFIX + code, PEER_OPTS);
+      peer.on('open', () => {
+        role = 'host';
+        room = createRoom(code, saved);
+        if (room.status === 'playing' && Date.now() > room.endsAt) room.status = 'results';
+        armTimer();
+        joinPlayer(playerId, name, null);
+        fire('connected');
+      });
+      peer.on('connection', (c) => {
+        let pid = null;
+        c.on('data', (msg) => {
+          if (!msg || typeof msg.t !== 'string' || !room) return;
+          if (msg.t === 'join') {
+            const p = joinPlayer(msg.d && msg.d.playerId, msg.d && msg.d.name, c);
+            pid = p ? p.id : null;
+          } else if (pid) handle(pid, msg.t, msg.d);
+        });
+        c.on('close', () => guestGone(pid, c));
+        c.on('error', () => guestGone(pid, c));
+      });
+      peer.on('disconnected', () => { if (!left && peer && !peer.destroyed) later(() => peer && !peer.destroyed && peer.reconnect(), 2000); });
+      peer.on('error', (e) => {
+        if (e.type === 'unavailable-id') {
+          try { peer.destroy(); } catch {}
+          if (saved && tries++ < 8) return later(open, 2500); // alte ID nach Neuladen noch belegt
+          if (!saved) return startHost({ name, playerId }); // Code zufällig vergeben → neuer Code
+          store.set(HOST_SAVE_KEY, null);
+          return fire('error_msg', 'Lobby konnte nicht wiederhergestellt werden.');
+        }
+        if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type) && !room) {
+          fire('error_msg', 'Keine Verbindung zum Vermittlungsserver. Internet prüfen und nochmal versuchen.');
+        }
+      });
+    };
+    open();
+
+    // Gäste ohne Lebenszeichen als offline markieren
+    every(() => {
+      if (!room) return;
+      const now = Date.now();
+      for (const p of room.players.values()) {
+        if (!p.local && p.connected && now - p.lastSeen > TIMEOUT_MS) guestGone(p.id, p.conn);
+      }
+      // Getrennte Spieler in der Lobby nach 60 s entfernen
+      if (room.status === 'lobby') {
+        for (const p of [...room.players.values()]) if (!p.connected && now - p.lastSeen > 60000) removePlayer(p.id);
+      }
+    }, 5000);
+  }
+
+  // ======================= Gast =======================
+  function startGuest({ code, name, playerId }) {
+    stopAll();
+    left = false;
+    code = String(code || '').toUpperCase().trim();
+    me = { playerId, name, code };
+    store.set(HOST_SAVE_KEY, null);
+    let opened = false;
+    const my = gen;
+    const alive = () => my === gen && !left;
+    const retry = (ms) => later(() => alive() && startGuest({ code, name: me.name, playerId }), ms);
+
+    peer = new Peer(PEER_OPTS);
+    peer.on('open', () => {
+      if (!alive()) return;
+      conn = peer.connect(PREFIX + code, { reliable: true });
+      const c = conn;
+      const timeout = later(() => {
+        if (!opened && alive()) {
+          if (retries > 0 && retries++ < 10) return retry(0);
+          fire('error_msg', 'Lobby nicht gefunden.'); stopAll();
+        }
+      }, 12000);
+      c.on('open', () => {
+        if (!alive()) return;
+        opened = true; retries = 0; clearTimeout(timeout);
+        role = 'guest';
+        c.send({ t: 'join', d: { name: me.name, playerId } });
+        for (const m of pending.splice(0)) c.send(m);
+        every(() => c.open && c.send({ t: 'ping' }), PING_MS);
+        fire('connected');
+      });
+      c.on('data', (msg) => {
+        if (!msg || typeof msg.t !== 'string' || !alive()) return;
+        if (msg.t === 'closed' || msg.t === 'kicked') left = true;
+        fire(msg.t, msg.d);
+      });
+      c.on('close', () => {
+        if (!alive() || conn !== c || !opened) return;
+        fire('disconnect');
+        if (retries++ < 10) retry(2000);
+        else fire('error_msg', 'Verbindung zum Host verloren.');
+      });
+    });
+    peer.on('error', (e) => {
+      if (!alive()) return;
+      if (e.type === 'peer-unavailable') {
+        if (retries > 0 && retries++ < 10) return retry(3000); // Host lädt vielleicht gerade neu
+        fire('error_msg', 'Lobby nicht gefunden.');
+        stopAll();
+      } else if (['network', 'server-error', 'socket-error'].includes(e.type) && !opened) {
+        fire('error_msg', 'Keine Verbindung zum Vermittlungsserver. Internet prüfen und nochmal versuchen.');
+      }
+    });
+  }
+
+  // ======================= Öffentliche Schnittstelle =======================
+  window.Net = {
+    on(t, h) { (handlers[t] = handlers[t] || []).push(h); },
+    emit(type, data) {
+      if (type === 'create_room') return startHost(data || {});
+      if (type === 'resume_host') return startHost({ ...(data || {}), resume: true });
+      if (type === 'join_room') { pending = []; retries = 0; return startGuest(data || {}); }
+      if (role === 'host' && room) {
+        handle(me.playerId, type, data);
+      } else if (conn && conn.open) {
+        conn.send({ t: type, d: data });
+        if (type === 'leave') { left = true; setTimeout(stopAll, 300); }
+      } else if (type === 'leave') {
+        left = true; pending = []; stopAll();
+      } else if (me && !left) {
+        pending.push({ t: type, d: data }); // wird nach dem Wiederverbinden nachgeschickt
+      }
+    },
+    canResumeHost(code) {
+      const s = store.get(HOST_SAVE_KEY);
+      return !!(s && s.code === code);
+    },
+  };
+})();
