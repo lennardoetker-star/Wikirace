@@ -48,7 +48,7 @@
   const COLORS = ['#3366cc', '#14866d', '#d73333', '#ac6600', '#6b4ba1', '#0e7490', '#b32424', '#447ff5', '#00af89', '#c2185b'];
   function avatar(p) {
     let h = 0;
-    for (const c of p.id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    for (const c of (p.fcode || p.id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     const initial = (p.name.trim()[0] || '?').toUpperCase();
     return `<span class="avatar" style="background:${COLORS[h % COLORS.length]}">${esc(initial)}</span>`;
   }
@@ -362,6 +362,7 @@
 
   // ---------- Netzwerk ----------
   const socket = window.Net;
+  const F = window.Friends;
 
   socket.on('state', (st) => {
     offset = st.serverNow - Date.now();
@@ -370,6 +371,7 @@
     roomCode = st.code;
     store.set('wr_room', roomCode);
     if (new URLSearchParams(location.search).get('room') !== roomCode) history.replaceState(null, '', `?room=${roomCode}`);
+    F.setLobby({ code: st.code, status: st.status, players: st.players.length });
     render(prevStatus);
   });
   socket.on('error_msg', (msg) => {
@@ -381,6 +383,7 @@
   socket.on('disconnect', () => toast('Verbindung verloren – verbinde neu …', 4000));
 
   function leaveLocal() {
+    F.setLobby(null);
     S = null; roomCode = null; loadedRound = 0; stack = []; currentTitle = null;
     store.set('wr_room', null);
     history.replaceState(null, '', location.pathname);
@@ -392,7 +395,7 @@
   $('#btn-create').onclick = () => {
     if (!getName()) { $('#name').focus(); return toast('Bitte zuerst einen Namen eingeben.'); }
     toast('Lobby wird erstellt …');
-    socket.emit('create_room', { name: getName(), playerId });
+    socket.emit('create_room', { name: getName(), playerId, fcode: F.code() });
   };
   const join = () => {
     const code = $('#join-code').value.trim().toUpperCase();
@@ -400,7 +403,7 @@
     if (code.length !== 4) { $('#join-code').focus(); return toast('Der Code hat 4 Zeichen.'); }
     roomCode = code;
     toast('Verbinde …');
-    socket.emit('join_room', { code, name: getName(), playerId });
+    socket.emit('join_room', { code, name: getName(), playerId, fcode: F.code() });
   };
   $('#btn-join').onclick = join;
   $('#join-code').onkeydown = (e) => { if (e.key === 'Enter') join(); };
@@ -492,6 +495,13 @@
 
   $('#btn-start').onclick = () => socket.emit('start_game');
   $('#lobby-players').addEventListener('click', (e) => {
+    const fb = e.target.closest('[data-addfriend]');
+    if (fb) {
+      const err = F.add(fb.dataset.addfriend, fb.dataset.name);
+      toast(err || `${fb.dataset.name} ist jetzt dein Freund 🤝`);
+      if (S && S.status === 'lobby') renderLobby();
+      return;
+    }
     const b = e.target.closest('[data-kick]');
     if (b && confirm('Spieler entfernen?')) socket.emit('kick', b.dataset.kick);
   });
@@ -553,8 +563,15 @@
     const st = S.settings;
     $('#lobby-code').textContent = S.code;
     $('#player-count').textContent = S.players.length;
-    $('#lobby-players').innerHTML = S.players.map((p) =>
-      playerRow(p, isHost() && p.id !== playerId ? `<button class="kick" data-kick="${esc(p.id)}" title="Entfernen">✕</button>` : '')).join('');
+    $('#lobby-players').innerHTML = S.players.map((p) => {
+      let extra = '';
+      if (p.id !== playerId && p.fcode && !F.isFriend(p.fcode) && p.fcode !== F.code()) {
+        extra += `<button class="add-btn" data-addfriend="${esc(p.fcode)}" data-name="${esc(p.name)}" title="Als Freund hinzufügen">➕ Freund</button>`;
+      }
+      if (isHost() && p.id !== playerId) extra += `<button class="kick" data-kick="${esc(p.id)}" title="Entfernen">✕</button>`;
+      return playerRow(p, extra);
+    }).join('');
+    renderInviteList();
     $$('#set-mode .mode-card').forEach((b) => { b.classList.toggle('on', b.dataset.v === st.mode); b.disabled = !isHost(); });
     for (const [id, v] of [['#set-time', String(st.timeLimit)], ['#set-lang', st.lang]]) {
       $$(`${id} .chip`).forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.disabled = !isHost(); });
@@ -754,12 +771,171 @@
   window.addEventListener('appinstalled', () => ($('#install-box').hidden = true));
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+  // ---------- Freunde ----------
+  const friendAvatar = (f) => avatar({ id: f.code, fcode: f.code, name: f.name || '?' });
+
+  function stateLine(st) {
+    if (!st) return { cls: '', text: 'wird geprüft …' };
+    if (!st.online) return { cls: 'f-off', text: 'offline' };
+    if (st.lobby) {
+      const where = st.state === 'playing' ? 'spielt gerade' : st.state === 'results' ? 'sieht Ergebnisse' : 'in einer Lobby';
+      return { cls: 'f-lobby', text: `${where} · ${st.players || 1} ${st.players === 1 ? 'Spieler' : 'Spieler'}` };
+    }
+    return { cls: 'f-on', text: 'online' };
+  }
+
+  function renderFriends() {
+    $('#my-fcode').textContent = F.code();
+    const reqs = F.requests();
+    $('#friend-requests').innerHTML = reqs.map((r) => `
+      <div class="req">${friendAvatar(r)}<div class="f-main"><b>${esc(r.name)}</b> hat dich als Freund hinzugefügt</div>
+        <button class="btn btn-small btn-primary" data-req-yes="${esc(r.code)}" data-name="${esc(r.name)}">Annehmen</button>
+        <button class="f-x" data-req-no="${esc(r.code)}" title="Ablehnen">✕</button></div>`).join('');
+    const list = F.list();
+    if (!list.length) {
+      $('#friend-list').innerHTML = '<li class="f-empty">Noch keine Freunde. Teile deinen Code oder tippe in einer Lobby bei Mitspielern auf „➕ Freund“.</li>';
+      return;
+    }
+    const order = (f) => { const st = F.status(f.code); return !st ? 1 : st.lobby ? 0 : st.online ? 1 : 2; };
+    $('#friend-list').innerHTML = [...list].sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name)).map((f) => {
+      const st = F.status(f.code);
+      const line = stateLine(st);
+      const canJoin = st && st.online && st.lobby && !(S && S.code === st.lobby);
+      return `<li class="${line.cls}">${friendAvatar(f)}
+        <div class="f-main"><div class="f-name">${esc(f.name)}</div><div class="f-state"><span class="f-dot"></span>${line.text}</div></div>
+        ${canJoin ? `<button class="btn btn-small btn-primary" data-join-friend="${esc(st.lobby)}">Beitreten</button>` : ''}
+        <button class="f-x" data-remove-friend="${esc(f.code)}" data-name="${esc(f.name)}" title="Entfernen">✕</button></li>`;
+    }).join('');
+  }
+
+  function renderInviteList() {
+    const el = $('#invite-list');
+    if (!el || !S) return;
+    const list = F.list();
+    if (!list.length && !F.requests().length) {
+      el.innerHTML = '<li class="f-empty">Noch keine Freunde – tippe oben bei Mitspielern auf „➕ Freund“ oder gib auf der Startseite einen Freundescode ein.</li>';
+      return;
+    }
+    const inLobby = new Set(S.players.map((p) => p.fcode).filter(Boolean));
+    const reqs = F.requests().map((r) => `<li class="f-req">${friendAvatar(r)}
+        <div class="f-main"><div class="f-name">${esc(r.name)}</div><div class="f-state">möchte dein Freund sein</div></div>
+        <button class="btn btn-small btn-primary" data-req-yes="${esc(r.code)}" data-name="${esc(r.name)}">Annehmen</button>
+        <button class="f-x" data-req-no="${esc(r.code)}" title="Ablehnen">✕</button></li>`).join('');
+    el.innerHTML = reqs + list.map((f) => {
+      const st = F.status(f.code);
+      const here = inLobby.has(f.code);
+      const line = here ? { cls: 'f-lobby', text: 'ist in dieser Lobby' } : stateLine(st);
+      const can = !here && st && st.online;
+      return `<li class="${line.cls}">${friendAvatar(f)}
+        <div class="f-main"><div class="f-name">${esc(f.name)}</div><div class="f-state"><span class="f-dot"></span>${line.text}</div></div>
+        ${can ? `<button class="btn btn-small" data-invite="${esc(f.code)}" data-name="${esc(f.name)}">Einladen</button>` : ''}</li>`;
+    }).join('');
+  }
+
+  function rerenderFriendViews() {
+    renderFriends();
+    if (S && S.status === 'lobby') renderInviteList();
+  }
+
+  function joinLobby(code) {
+    if (!getName()) { show('home'); $('#name').focus(); return toast('Bitte zuerst einen Namen eingeben.'); }
+    if (S && S.code === code) return;
+    if (S) { socket.emit('leave'); leaveLocal(); }
+    roomCode = code;
+    toast('Verbinde …');
+    socket.emit('join_room', { code, name: getName(), playerId, fcode: F.code() });
+  }
+
+  $('#friend-list').addEventListener('click', (e) => {
+    const j = e.target.closest('[data-join-friend]');
+    if (j) return joinLobby(j.dataset.joinFriend);
+    const r = e.target.closest('[data-remove-friend]');
+    if (r && confirm(`${r.dataset.name} aus deiner Freundesliste entfernen?`)) { F.remove(r.dataset.removeFriend); renderFriends(); }
+  });
+  $('#friend-requests').addEventListener('click', (e) => {
+    const y = e.target.closest('[data-req-yes]');
+    if (y) { F.add(y.dataset.reqYes, y.dataset.name); toast(`${y.dataset.name} ist jetzt dein Freund 🤝`); return renderFriends(); }
+    const n = e.target.closest('[data-req-no]');
+    if (n) { F.dismissRequest(n.dataset.reqNo); renderFriends(); }
+  });
+  $('#invite-list').addEventListener('click', async (e) => {
+    const y = e.target.closest('[data-req-yes]');
+    if (y) { F.add(y.dataset.reqYes, y.dataset.name); toast(`${y.dataset.name} ist jetzt dein Freund 🤝`); return rerenderFriendViews(); }
+    const n = e.target.closest('[data-req-no]');
+    if (n) { F.dismissRequest(n.dataset.reqNo); return rerenderFriendViews(); }
+    const b = e.target.closest('[data-invite]');
+    if (!b || !S) return;
+    b.disabled = true; b.textContent = 'Sende …';
+    const ok = await F.invite(b.dataset.invite, S.code);
+    b.textContent = ok ? 'Eingeladen ✓' : 'Nicht erreichbar';
+    if (ok) toast(`Einladung an ${b.dataset.name} geschickt`);
+  });
+
+  const addFriend = () => {
+    const v = $('#add-fcode').value;
+    const err = F.add(v);
+    if (err) return toast(err);
+    $('#add-fcode').value = '';
+    toast('Freund hinzugefügt – der Name erscheint, sobald er online ist');
+    renderFriends();
+  };
+  $('#btn-add-friend').onclick = addFriend;
+  $('#add-fcode').onkeydown = (e) => { if (e.key === 'Enter') addFriend(); };
+  $('#btn-friends-refresh').onclick = () => { F.refreshAll(); toast('Aktualisiere …', 1200); };
+  $('#btn-friends-refresh2').onclick = () => { F.refreshAll(); toast('Aktualisiere …', 1200); };
+
+  $('#btn-share-fcode').onclick = async () => {
+    const link = `${location.origin}${location.pathname}?friend=${F.code()}&n=${encodeURIComponent(getName() || '')}`;
+    const text = `Spiel mit mir Wikirace! Mein Freundescode: ${F.code()}`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'Wikirace', text, url: link });
+      else { await navigator.clipboard.writeText(`${text}\n${link}`); toast('Code und Link kopiert!'); }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      prompt('Dein Freundes-Link:', link);
+    }
+  };
+
+  // Einladung bekommen
+  let pendingInvite = null;
+  F.on('invite', ({ code, name }) => {
+    if (S && S.code === code) return;
+    pendingInvite = code;
+    $('#invite-title').textContent = `${name} lädt dich ein`;
+    $('#invite-text').textContent = S ? 'Wenn du beitrittst, verlässt du deine aktuelle Lobby.' : 'Komm in die Lobby und spiel mit!';
+    $('#invite-pop').hidden = false;
+    if (navigator.vibrate) navigator.vibrate(120);
+  });
+  $('#invite-yes').onclick = () => { $('#invite-pop').hidden = true; if (pendingInvite) joinLobby(pendingInvite); pendingInvite = null; };
+  $('#invite-no').onclick = () => { $('#invite-pop').hidden = true; pendingInvite = null; };
+  F.on('request', ({ name }) => toast(`${name || 'Jemand'} hat dich als Freund hinzugefügt`, 3500));
+  F.on('change', rerenderFriendViews);
+  F.on('status', rerenderFriendViews);
+
+  // Freundes-Link (?friend=CODE&n=Name)
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('friend')) {
+    const code = qs.get('friend'), n = qs.get('n') || '';
+    const err = F.add(code, n);
+    setTimeout(() => toast(err || `${n || 'Freund'} ist jetzt in deiner Freundesliste 🤝`, 3500), 400);
+    qs.delete('friend'); qs.delete('n');
+    history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs : ''));
+  }
+
+  F.start(() => getName());
+  renderFriends();
+  setInterval(() => {
+    if (document.hidden) return;
+    if (!S || S.status === 'lobby') F.refreshAll();
+  }, 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) F.refreshAll(); });
+
   // Nach Neuladen wieder in die Lobby; mit Link direkt beitreten, wenn ein Name gespeichert ist
   if (urlCode && urlCode.toUpperCase() !== roomCode) roomCode = store.get('wr_name') ? urlCode.toUpperCase() : null;
   show('home');
   if (roomCode) {
     toast('Verbinde …');
-    if (socket.canResumeHost(roomCode)) socket.emit('resume_host', { name: getName(), playerId });
-    else socket.emit('join_room', { code: roomCode, name: getName(), playerId });
+    if (socket.canResumeHost(roomCode)) socket.emit('resume_host', { name: getName(), playerId, fcode: F.code() });
+    else socket.emit('join_room', { code: roomCode, name: getName(), playerId, fcode: F.code() });
   }
 })();

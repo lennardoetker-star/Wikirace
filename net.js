@@ -56,9 +56,11 @@
   const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 20) || 'Spieler';
 
   // ======================= Host: Lobby-Logik =======================
+  const cleanFcode = (c) => { c = String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return c.length === 6 ? c : null; };
+
   function newPlayer(id, name) {
     return {
-      id, name: cleanName(name), conn: null, local: false, connected: true, lastSeen: Date.now(),
+      id, name: cleanName(name), fcode: null, conn: null, local: false, connected: true, lastSeen: Date.now(),
       clicks: 0, path: [], current: null, finished: false, gaveUp: false, time: null,
     };
   }
@@ -100,7 +102,7 @@
       startedAt: room.startedAt, endsAt: room.endsAt, serverNow: Date.now(), round: room.round,
       ranking: room.status === 'results' ? ranking() : null,
       players: [...room.players.values()].map((p) => ({
-        id: p.id, name: p.name, connected: p.connected,
+        id: p.id, name: p.name, fcode: p.fcode || null, connected: p.connected,
         clicks: p.clicks, finished: p.finished, gaveUp: p.gaveUp, time: p.time,
         path: playing ? null : p.path,       // Wege erst nach der Runde zeigen
         current: playing ? null : p.current,
@@ -149,7 +151,7 @@
     broadcast();
   }
 
-  function joinPlayer(playerId, name, c) {
+  function joinPlayer(playerId, name, c, fcode) {
     const id = typeof playerId === 'string' && playerId.length <= 64 ? playerId : String(Math.random()).slice(2);
     let p = room.players.get(id);
     if (p) {
@@ -166,6 +168,7 @@
     }
     p.conn = c || null;
     p.local = !c;
+    if (cleanFcode(fcode)) p.fcode = cleanFcode(fcode);
     p.connected = true;
     p.lastSeen = Date.now();
     broadcast();
@@ -275,12 +278,12 @@
     checkRoundEnd();
   }
 
-  function startHost({ name, playerId, resume }) {
+  function startHost({ name, playerId, resume, fcode }) {
     stopAll();
     left = false;
     const saved = resume ? store.get(HOST_SAVE_KEY) : null;
     const code = saved ? saved.code : makeCode();
-    me = { playerId, name, code };
+    me = { playerId, name, code, fcode };
     let tries = 0;
 
     const open = () => {
@@ -290,7 +293,7 @@
         room = createRoom(code, saved);
         if (room.status === 'playing' && room.endsAt && Date.now() > room.endsAt) room.status = 'results';
         armTimer();
-        joinPlayer(playerId, name, null);
+        joinPlayer(playerId, name, null, fcode);
         fire('connected');
       });
       peer.on('connection', (c) => {
@@ -298,7 +301,7 @@
         c.on('data', (msg) => {
           if (!msg || typeof msg.t !== 'string' || !room) return;
           if (msg.t === 'join') {
-            const p = joinPlayer(msg.d && msg.d.playerId, msg.d && msg.d.name, c);
+            const p = joinPlayer(msg.d && msg.d.playerId, msg.d && msg.d.name, c, msg.d && msg.d.fcode);
             pid = p ? p.id : null;
           } else if (pid) handle(pid, msg.t, msg.d);
         });
@@ -310,7 +313,7 @@
         if (e.type === 'unavailable-id') {
           try { peer.destroy(); } catch {}
           if (saved && tries++ < 8) return later(open, 2500); // alte ID nach Neuladen noch belegt
-          if (!saved) return startHost({ name, playerId }); // Code zufällig vergeben → neuer Code
+          if (!saved) return startHost({ name, playerId, fcode }); // Code zufällig vergeben → neuer Code
           store.set(HOST_SAVE_KEY, null);
           return fire('error_msg', 'Lobby konnte nicht wiederhergestellt werden.');
         }
@@ -336,16 +339,16 @@
   }
 
   // ======================= Gast =======================
-  function startGuest({ code, name, playerId }) {
+  function startGuest({ code, name, playerId, fcode }) {
     stopAll();
     left = false;
     code = String(code || '').toUpperCase().trim();
-    me = { playerId, name, code };
+    me = { playerId, name, code, fcode };
     store.set(HOST_SAVE_KEY, null);
     let opened = false;
     const my = gen;
     const alive = () => my === gen && !left;
-    const retry = (ms) => later(() => alive() && startGuest({ code, name: me.name, playerId }), ms);
+    const retry = (ms) => later(() => alive() && startGuest({ code, name: me.name, playerId, fcode: me.fcode }), ms);
 
     peer = new Peer(PEER_OPTS);
     peer.on('open', () => {
@@ -362,7 +365,7 @@
         if (!alive()) return;
         opened = true; retries = 0; clearTimeout(timeout);
         role = 'guest';
-        c.send({ t: 'join', d: { name: me.name, playerId } });
+        c.send({ t: 'join', d: { name: me.name, playerId, fcode: me.fcode } });
         for (const m of pending.splice(0)) c.send(m);
         every(() => c.open && c.send({ t: 'ping' }), PING_MS);
         fire('connected');

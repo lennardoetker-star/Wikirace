@@ -327,6 +327,41 @@ body:not(.is-host) .host-only { display: none !important; }
 .rpath span.hit { color: var(--green); border-color: var(--green); font-weight: 700; }
 .rpath i { font-style: normal; color: var(--subtle); }
 
+/* ---------- Freunde ---------- */
+.friends-panel { margin-top: 16px; }
+.my-code {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border-radius: var(--r); background: var(--bg); border: 1px dashed var(--border); margin-bottom: 12px;
+}
+.my-code .eyebrow { margin: 0; }
+.fcode { font-family: var(--mono); font-size: 1.35rem; font-weight: 800; letter-spacing: .18em; }
+.fcode-input { font-size: .95rem; letter-spacing: .25em; }
+.add-friend { margin-top: 12px; }
+.flist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.flist li { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 6px; }
+.flist li:hover { background: var(--bg); }
+.f-main { min-width: 0; flex: 1; line-height: 1.3; }
+.f-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-state { font-size: .8rem; color: var(--subtle); display: flex; align-items: center; gap: 6px; }
+.f-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); flex: none; }
+.f-on .f-dot { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 20%, transparent); }
+.f-lobby .f-dot { background: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 22%, transparent); }
+.f-on .f-state, .f-lobby .f-state { color: var(--muted); }
+.f-off { opacity: .6; }
+.f-x { border: 0; background: none; color: var(--subtle); cursor: pointer; padding: 4px 6px; border-radius: 4px; font-size: .95rem; }
+.f-x:hover { color: var(--red); background: var(--surface-2); }
+.f-empty { color: var(--subtle); font-size: .88rem; padding: 4px 2px; }
+.flist li.f-req { background: var(--blue-soft); }
+.req { display: flex; align-items: center; gap: 10px; padding: 10px; margin-bottom: 8px; border-radius: var(--r); background: var(--blue-soft); }
+.req .f-main { font-size: .9rem; }
+.add-btn { border: 1px solid var(--border); background: var(--surface); color: var(--blue); font: inherit; font-size: .78rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; cursor: pointer; flex: none; }
+.add-btn:hover { border-color: var(--blue); }
+.invite-card { max-width: 380px; width: 100%; text-align: center; }
+.invite-icon { font-size: 2.6rem; }
+.invite-card h2 { font-size: 1.6rem; margin: 4px 0 6px; }
+.invite-actions { display: flex; gap: 10px; margin-top: 18px; }
+.invite-actions .btn { flex: 1; }
+
 /* ---------- Hell/Dunkel-Schalter ---------- */
 .home-top { display: flex; justify-content: flex-end; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 12px; }
 .install-box {

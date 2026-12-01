@@ -14,6 +14,13 @@ Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
 - Neuladen der Seite (auch beim Host) mitten im Spiel ist kein Problem
 - Läuft am Handy und am PC, hell/dunkel umschaltbar, Artikel nur senkrecht scrollbar (kein Zoomen/Verschieben)
 
+## Freunde
+- Jeder hat einen eigenen **Freundescode** (6 Zeichen) – teilen per „Code teilen“ oder Link.
+- Freunde hinzufügen: Code eingeben, Freundes-Link öffnen oder in der Lobby bei Mitspielern auf **➕ Freund** tippen.
+- Die Freundesliste zeigt, wer online ist und wer in einer Lobby sitzt – ein Tipp auf **Beitreten** und man ist drin.
+- In der Lobby kann man Freunde, die gerade online sind, **einladen** – sie bekommen ein Fenster zum Beitreten.
+- Die Freundesliste ist auf dem Gerät gespeichert. Online ist man, solange die App offen ist.
+
 ## Online stellen (GitHub Pages)
 1. Im Repository: **Settings → Pages**
 2. *Source:* „Deploy from a branch“, Branch `main`, Ordner `/ (root)`, **Save**

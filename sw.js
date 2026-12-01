@@ -1,8 +1,8 @@
 // Wikirace – Service Worker
 // Eigene Dateien immer frisch aus dem Netz (Updates kommen sofort an), ohne Netz die gespeicherte Version.
 // Wikipedia und die Verbindungen zwischen den Spielern laufen am Cache vorbei.
-const CACHE = 'wikirace-v1';
-const FILES = ['./', './index.html', './style.css', './app.js', './net.js', './articles.js', './manifest.webmanifest',
+const CACHE = 'wikirace-v2';
+const FILES = ['./', './index.html', './style.css', './app.js', './net.js', './friends.js', './articles.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon-64.png'];
 const PEERJS = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
 
