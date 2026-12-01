@@ -118,13 +118,17 @@
   // ---------- Hell / Dunkel ----------
   const theme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   const themeClass = () => (theme() === 'dark' ? 'skin-theme-clientpref-night' : 'skin-theme-clientpref-day');
+  const ICON_SUN = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>';
+  const ICON_MOON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.6A8.4 8.4 0 0 1 9.4 3.8a8.4 8.4 0 1 0 10.8 10.8z"/></svg>';
   function applyTheme(t) {
     document.documentElement.dataset.theme = t;
     store.set('wr_theme', t);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = t === 'dark' ? '#101418' : '#ffffff';
     for (const b of $$('.theme-btn')) {
-      b.textContent = b.classList.contains('theme-menu') ? (t === 'dark' ? '☀️ Heller Modus' : '🌙 Dunkler Modus') : (t === 'dark' ? '☀️' : '🌙');
+      const icon = t === 'dark' ? ICON_SUN : ICON_MOON;
+      b.innerHTML = b.classList.contains('theme-menu') ? `${icon}<span>${t === 'dark' ? 'Heller Modus' : 'Dunkler Modus'}</span>` : icon;
+      b.setAttribute('aria-label', t === 'dark' ? 'Heller Modus' : 'Dunkler Modus');
       b.title = t === 'dark' ? 'Heller Modus' : 'Dunkler Modus';
     }
     const fd = document.getElementById('wiki-frame').contentDocument;
@@ -139,13 +143,49 @@
   applyTheme(theme());
 
   // ---------- Kein Zoomen (Pinch, Strg+Mausrad, Strg +/-) ----------
+  // Nur senkrecht scrollen – und nur dort, wo es wirklich etwas zu scrollen gibt.
+  // Verhindert seitliches Verschieben und das Nachfedern der Seite am Rand (iOS).
+  function lockTouch(doc) {
+    const win = doc.defaultView;
+    let sx = 0, sy = 0;
+    const scrollable = (el, axis) => {
+      const cs = win.getComputedStyle(el);
+      return axis === 'y'
+        ? /(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1
+        : /(auto|scroll)/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 1;
+    };
+    doc.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
+    }, { passive: true });
+    doc.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 1) return e.preventDefault();
+      const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+      const axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      let el = e.target.nodeType === 1 ? e.target : e.target.parentElement;
+      for (; el; el = el.parentElement) {
+        if (!scrollable(el, axis)) continue;
+        if (axis === 'x') return; // z. B. die Weg-Leiste im Spiel
+        const top = el.scrollTop <= 0, bottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+        if ((top && dy > 0) || (bottom && dy < 0)) e.preventDefault();
+        return;
+      }
+      const se = doc.scrollingElement;
+      if (axis === 'y' && se && se.scrollHeight > se.clientHeight + 1 && win.getComputedStyle(doc.body).position !== 'fixed') {
+        const top = se.scrollTop <= 0, bottom = se.scrollTop + se.clientHeight >= se.scrollHeight - 1;
+        if ((top && dy > 0) || (bottom && dy < 0)) e.preventDefault();
+        return;
+      }
+      e.preventDefault();
+    }, { passive: false });
+  }
+
   function noZoom(doc) {
+    lockTouch(doc);
     doc.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
     doc.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0', 'Add', 'Subtract'].includes(e.key)) e.preventDefault();
     });
     for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) doc.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
-    doc.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
     let lastTouch = 0;
     doc.addEventListener('touchend', (e) => { // Doppeltippen-Zoom verhindern
       const t = Date.now();
