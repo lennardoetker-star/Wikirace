@@ -226,8 +226,8 @@
         p.current = title;
         if (norm(title) === norm(room.settings.target)) {
           p.finished = true; p.time = now - room.startedAt;
-          // "Auf Zeit": Wer zuerst ankommt, gewinnt – die Runde ist sofort vorbei
-          if (room.settings.mode === 'speed') return endRound();
+          // Wer zuerst ankommt, beendet die Runde – in beiden Modi
+          return endRound();
         }
         broadcast();
         return checkRoundEnd();
