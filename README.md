@@ -6,13 +6,13 @@ Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
 
 ## Funktionen
 - **Lobbys** mit 4-stelligem Code oder Einladungslink (`?room=CODE`), bis zu 20 Spieler
-- **Modi:** ⏱ *Auf Zeit* (schnellster gewinnt, kein Zeitlimit) und 🖱 *Wenigste Klicks* (Gleichstand → Zeit, Zeitlimit 3 / 5 / 10 / 15 / 30 Minuten)
+- **Modi:** ⏱ *Auf Zeit* (wer zuerst ankommt, gewinnt – Runde sofort vorbei) und 🖱 *Wenigste Klicks* (Gleichstand → Zeit, Zeitlimit 3 / 5 / 10 / 15 / 30 Minuten)
 - Artikel im **Original-Wikipedia-Design** (Vector 2022, echte Wikipedia-Styles)
 - Deutsche oder englische Wikipedia
 - Start/Ziel: selbst eingeben (mit Vorschlägen), zufällig aus bekannten Artikeln oder komplett zufällig
 - Live-Rangliste, Countdown, „Zurück“ (zählt als Klick), Aufgeben, Ergebnis mit dem Weg jedes Spielers
 - Neuladen der Seite (auch beim Host) mitten im Spiel ist kein Problem
-- Läuft am Handy und am PC, Dark Mode
+- Läuft am Handy und am PC, hell/dunkel umschaltbar, Artikel nur senkrecht scrollbar (kein Zoomen/Verschieben)
 
 ## Online stellen (GitHub Pages)
 1. Im Repository: **Settings → Pages**

@@ -115,6 +115,46 @@
     return t;
   }
 
+  // ---------- Hell / Dunkel ----------
+  const theme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  const themeClass = () => (theme() === 'dark' ? 'skin-theme-clientpref-night' : 'skin-theme-clientpref-day');
+  function applyTheme(t) {
+    document.documentElement.dataset.theme = t;
+    store.set('wr_theme', t);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = t === 'dark' ? '#101418' : '#ffffff';
+    for (const b of $$('.theme-btn')) {
+      b.textContent = b.classList.contains('theme-menu') ? (t === 'dark' ? '☀️ Heller Modus' : '🌙 Dunkler Modus') : (t === 'dark' ? '☀️' : '🌙');
+      b.title = t === 'dark' ? 'Heller Modus' : 'Dunkler Modus';
+    }
+    const fd = document.getElementById('wiki-frame').contentDocument;
+    if (fd && fd.documentElement) {
+      fd.documentElement.classList.toggle('skin-theme-clientpref-day', t !== 'dark');
+      fd.documentElement.classList.toggle('skin-theme-clientpref-night', t === 'dark');
+    }
+  }
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('.theme-btn')) applyTheme(theme() === 'dark' ? 'light' : 'dark');
+  });
+  applyTheme(theme());
+
+  // ---------- Kein Zoomen (Pinch, Strg+Mausrad, Strg +/-) ----------
+  function noZoom(doc) {
+    doc.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+    doc.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0', 'Add', 'Subtract'].includes(e.key)) e.preventDefault();
+    });
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) doc.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+    doc.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    let lastTouch = 0;
+    doc.addEventListener('touchend', (e) => { // Doppeltippen-Zoom verhindern
+      const t = Date.now();
+      if (t - lastTouch < 300 && !e.target.closest('a, button, input')) e.preventDefault();
+      lastTouch = t;
+    }, { passive: false });
+  }
+  noZoom(document);
+
   // ---------- Artikel-Rahmen im Original-Wikipedia-Design ----------
   const TEXT = {
     de: { sub: 'Aus Wikipedia, der freien Enzyklopädie', art: 'Artikel', talk: 'Diskussion', read: 'Lesen', edit: 'Bearbeiten', hist: 'Versionsgeschichte',
@@ -124,8 +164,12 @@
   };
   const WIKI_MODULES = 'ext.cite.styles|ext.kartographer.style|ext.wikimediamessages.styles|mediawiki.page.gallery.styles|site.styles|skins.vector.styles|wikibase.client.init';
   const FRAME_CSS = `
-    html, body { background: var(--background-color-base, #fff); }
-    body { overflow-x: hidden; }
+    html, body { background: var(--background-color-base, #fff); overflow-x: hidden; overscroll-behavior-x: none; max-width: 100%; }
+    html, body, body * { touch-action: pan-y; }
+    .mw-parser-output { overflow-x: hidden; }
+    .mw-parser-output table, .mw-parser-output img, .mw-parser-output figure, .mw-parser-output .thumbinner { max-width: 100% !important; }
+    .mw-parser-output img { height: auto; }
+    .mw-parser-output pre { white-space: pre-wrap; overflow-wrap: anywhere; }
     .mw-page-container { padding: 0 24px; min-width: 0; max-width: 1100px; margin: 0 auto; }
     .mw-page-container-inner { display: block; }
     .mw-content-container { max-width: 960px; margin: 0 auto; }
@@ -139,9 +183,22 @@
     a.wr-dead.new { color: var(--color-destructive, #d73333) !important; }
     a.wr-link { cursor: pointer; }
     .wr-hit { background: var(--background-color-success-subtle, #dff2eb) !important; border-radius: 2px; outline: 2px solid var(--border-color-success, #099979); }
+    /* Dunkelmodus: Tabellen/Infoboxen mit fest eingebauten hellen Farben lesbar machen */
+    html.skin-theme-clientpref-night .mw-parser-output table,
+    html.skin-theme-clientpref-night .mw-parser-output .infobox,
+    html.skin-theme-clientpref-night .mw-parser-output [style*="background"]:not(img):not(span),
+    html.skin-theme-clientpref-night .mw-parser-output td,
+    html.skin-theme-clientpref-night .mw-parser-output th {
+      background-color: #1b1f24 !important; color: #eaecf0 !important; border-color: #3a3f45 !important;
+    }
+    html.skin-theme-clientpref-night .mw-parser-output th,
+    html.skin-theme-clientpref-night .mw-parser-output tr[style*="background"] > *,
+    html.skin-theme-clientpref-night .mw-parser-output td[style*="background"],
+    html.skin-theme-clientpref-night .mw-parser-output th[style*="background"] { background-color: #27292d !important; }
+    html.skin-theme-clientpref-night .mw-parser-output [style*="color:"]:not(a) { color: inherit !important; }
+    html.skin-theme-clientpref-night .mw-parser-output img { background: transparent; }
     .wr-foot { margin: 40px 0 28px; padding-top: 12px; border-top: 1px solid var(--border-color-subtle, #c8ccd1); font-size: .75rem; color: var(--color-subtle, #54595d); }
     .wr-scroll { overflow-x: auto; max-width: 100%; }
-    html { color-scheme: light; }
     @media (max-width: 720px) {
       .mw-page-container { padding: 0 14px; }
       .wr-toolbar span.off { display: none; }
@@ -153,6 +210,8 @@
       .mw-parser-output .infobox, .mw-parser-output table[style*="float"] { width: 100% !important; }
       .mw-parser-output img { max-width: 100%; height: auto; }
       .firstHeading { font-size: 1.75rem; }
+      .mw-parser-output table { width: auto !important; }
+      .mw-parser-output td, .mw-parser-output th { overflow-wrap: anywhere; }
     }`;
 
   const frame = $('#wiki-frame');
@@ -163,8 +222,8 @@
     const t = TEXT[l] || TEXT.de;
     const css = `https://${l}.wikipedia.org/w/load.php?lang=${l}&modules=${encodeURIComponent(WIKI_MODULES)}&only=styles&skin=vector-2022`;
     return `<!doctype html>
-<html class="client-js vector-feature-limited-width-clientpref-1 vector-feature-limited-width-content-enabled vector-toc-not-available skin-theme-clientpref-day" lang="${l}" dir="ltr">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html class="client-js vector-feature-limited-width-clientpref-1 vector-feature-limited-width-content-enabled vector-toc-not-available ${themeClass()}" lang="${l}" dir="ltr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <base href="https://${l}.wikipedia.org/wiki/">
 <link rel="stylesheet" href="${css}"><style>${FRAME_CSS}</style></head>
 <body class="skin-vector skin-vector-search-vue mediawiki ltr sitedir-ltr mw-hide-empty-elt ns-0 ns-subject skin-vector-2022 action-view">
@@ -188,6 +247,7 @@
         const doc = frame.contentDocument;
         doc.addEventListener('click', onFrameClick, true);
         doc.addEventListener('auxclick', (e) => e.preventDefault(), true);
+        noZoom(doc);
         resolve(doc);
       };
       frame.srcdoc = frameShell(l);
@@ -211,11 +271,6 @@
       a.removeAttribute('title');
     }
     for (const img of box.querySelectorAll('img')) { img.loading = 'lazy'; img.decoding = 'async'; }
-    for (const tbl of box.querySelectorAll('table.wikitable')) {
-      if (tbl.closest('table:not(.wikitable), .infobox') || tbl.parentElement.closest('table')) continue;
-      const w = doc.createElement('div'); w.className = 'wr-scroll';
-      tbl.replaceWith(w); w.appendChild(tbl);
-    }
     doc.getElementById('mw-content-text').replaceChildren(box);
     const h1 = doc.getElementById('firstHeading');
     h1.innerHTML = art.displaytitle && !/<(script|a)\b/i.test(art.displaytitle) ? art.displaytitle : esc(art.title);
@@ -560,30 +615,90 @@
   function renderResults() {
     show('results');
     const st = S.settings;
-    $('#r-summary').innerHTML = `<b>${esc(st.start)}</b> → <b>${esc(st.target)}</b><br>${modeName(st.mode)}`;
     const byId = Object.fromEntries(S.players.map((p) => [p.id, p]));
     const ranked = (S.ranking || []).map((id) => byId[id]).filter(Boolean);
-    const winners = ranked.filter((p) => p.finished);
-    const res = (p) => st.mode === 'clicks' ? `${p.clicks} Klicks · ${fmtTime(p.time)}` : `${fmtTime(p.time)} · ${p.clicks} Klicks`;
+    const winner = ranked.find((p) => p.finished);
+    const iWon = winner && winner.id === playerId;
+    const klicks = (n) => `${n} ${n === 1 ? 'Klick' : 'Klicks'}`;
 
-    const pod = [winners[1], winners[0], winners[2]].map((p, i) => {
-      if (!p) return '';
-      const place = [2, 1, 3][i];
-      return `<div class="pod pod-${place}">${avatar(p)}<div class="pod-name">${esc(p.name)}</div><div class="pod-res">${res(p)}</div><div class="pod-block">${place}</div></div>`;
-    }).join('');
-    $('#podium').innerHTML = pod;
-    $('#podium').hidden = !winners.length;
+    const hero = $('#win-hero');
+    if (winner) {
+      hero.className = 'win-hero';
+      hero.innerHTML = `
+        <span class="win-badge">${iWon ? '🎉 Du hast gewonnen!' : 'Gewinner'}</span>
+        <div class="win-avatar"><span class="win-crown">👑</span>${avatar(winner)}</div>
+        <h1 class="win-name">${esc(winner.name)}</h1>
+        <p class="win-sub">${esc(st.start)} → <b>${esc(st.target)}</b></p>
+        <div class="win-stats">
+          <div class="ws"><b>${fmtTime(winner.time)}</b><span>Zeit</span></div>
+          <div class="ws"><b>${winner.clicks}</b><span>${winner.clicks === 1 ? 'Klick' : 'Klicks'}</span></div>
+          <div class="ws"><b>${modeName(st.mode).split(' ')[0]}</b><span>${st.mode === 'clicks' ? 'Wenigste Klicks' : 'Auf Zeit'}</span></div>
+        </div>`;
+    } else {
+      hero.className = 'win-hero none';
+      hero.innerHTML = `
+        <div class="fail-emoji">⌛</div>
+        <h1 class="win-name">Niemand hat's geschafft</h1>
+        <p class="win-sub">${esc(st.start)} → <b>${esc(st.target)}</b></p>`;
+    }
+
+    const route = $('#win-route');
+    if (winner && winner.path && winner.path.length) {
+      const steps = winner.path;
+      route.innerHTML = `<h3>Der Siegerweg</h3><ol class="chain">${steps.map((t, i) => {
+        const cls = i === 0 ? 'start' : i === steps.length - 1 ? 'goal' : '';
+        return `<li class="${cls}" style="animation-delay:${0.25 + i * 0.18}s">${i ? '<span class="link"></span>' : ''}<span class="node"><span class="num">${i === steps.length - 1 ? '✓' : i}</span><span class="t">${esc(t)}</span></span></li>`;
+      }).join('')}</ol>`;
+      route.hidden = false;
+    } else route.hidden = true;
 
     let place = 0;
+    const medal = ['🥇', '🥈', '🥉'];
     $('#r-list').innerHTML = ranked.map((p) => {
-      const rank = p.finished ? ++place : '–';
-      const r = p.finished ? `<b>${res(p)}</b>` : `<span class="muted">${p.gaveUp ? 'aufgegeben' : 'nicht geschafft'} · ${p.clicks} Klicks</span>`;
+      const rank = p.finished ? (medal[place] || `${place + 1}.`) : '–';
+      if (p.finished) place++;
+      const r = p.finished
+        ? `<b>${st.mode === 'clicks' ? `${klicks(p.clicks)} · ${fmtTime(p.time)}` : `${fmtTime(p.time)} · ${klicks(p.clicks)}`}</b>`
+        : `<span class="muted">${p.gaveUp ? 'aufgegeben' : 'nicht angekommen'} · ${klicks(p.clicks)}</span>`;
       const path = (p.path || []).map((t, i, a) => `<span class="${p.finished && i === a.length - 1 ? 'hit' : ''}">${esc(t)}</span>`).join('<i>›</i>');
-      return `<li class="${p.finished ? '' : 'lost'}">
+      return `<li class="${p === winner ? 'first' : ''} ${p.finished ? '' : 'lost'}">
         <div class="rhead"><span class="rank">${rank}</span>${avatar(p)}<span class="pname">${esc(p.name)}</span>${p.id === playerId ? '<span class="tag you">Du</span>' : ''}<span class="rres">${r}</span></div>
         <div class="rpath">${path}</div></li>`;
     }).join('');
     $('#r-wait').hidden = isHost();
+
+    if (winner && confettiRound !== S.round) { confettiRound = S.round; confetti(); }
+  }
+
+  // ---------- Konfetti ----------
+  let confettiRound = 0;
+  function confetti() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const c = $('#confetti');
+    const ctx = c.getContext('2d');
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    c.width = innerWidth * dpr; c.height = innerHeight * dpr;
+    ctx.scale(dpr, dpr);
+    const colors = ['#36c', '#14866d', '#e8b100', '#d73333', '#6b4ba1', '#447ff5', '#00af89'];
+    const parts = Array.from({ length: 160 }, () => ({
+      x: innerWidth / 2 + (Math.random() - 0.5) * 120, y: innerHeight * 0.32,
+      vx: (Math.random() - 0.5) * 14, vy: -Math.random() * 14 - 4,
+      w: 6 + Math.random() * 6, h: 8 + Math.random() * 8, r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
+      c: colors[(Math.random() * colors.length) | 0],
+    }));
+    const t0 = performance.now();
+    (function frameFn(t) {
+      const age = t - t0;
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      for (const p of parts) {
+        p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r);
+        ctx.globalAlpha = Math.max(0, 1 - age / 4200);
+        ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 2)) + 1);
+        ctx.restore();
+      }
+      if (age < 4200) requestAnimationFrame(frameFn); else ctx.clearRect(0, 0, innerWidth, innerHeight);
+    })(t0);
   }
 
   function tick() {

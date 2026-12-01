@@ -2,9 +2,17 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#101418" media="(prefers-color-scheme: dark)">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <script>
+    // Hell/Dunkel vor dem ersten Zeichnen setzen (kein Aufblitzen)
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('wr_theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
   <title>Wikirace</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2336c'/%3E%3Ctext x='32' y='46' font-family='Georgia,serif' font-size='40' text-anchor='middle' fill='white'%3EW%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
@@ -12,6 +20,7 @@
 <body>
   <!-- ============ Startseite ============ -->
   <section id="view-home" class="view home">
+    <div class="home-top"><button class="btn btn-quiet theme-btn" title="Hell/Dunkel umschalten"></button></div>
     <div class="home-inner">
       <div class="hero">
         <h1 class="wordmark big">Wikirace</h1>
@@ -50,7 +59,10 @@
   <section id="view-lobby" class="view lobby" hidden>
     <header class="topbar">
       <span class="wordmark">Wikirace</span>
-      <button id="btn-leave" class="btn btn-quiet">Verlassen</button>
+      <div class="topbar-actions">
+        <button class="btn btn-quiet theme-btn" title="Hell/Dunkel umschalten"></button>
+        <button id="btn-leave" class="btn btn-quiet">Verlassen</button>
+      </div>
     </header>
     <div class="lobby-grid">
       <aside class="lobby-side">
@@ -71,7 +83,7 @@
           <button class="mode-card" data-v="speed">
             <span class="mode-icon">⏱</span>
             <span class="mode-title">Auf Zeit</span>
-            <span class="mode-desc">Wer das Ziel zuerst erreicht, gewinnt. Kein Zeitlimit.</span>
+            <span class="mode-desc">Wer das Ziel zuerst erreicht, gewinnt – dann ist die Runde sofort vorbei.</span>
           </button>
           <button class="mode-card" data-v="clicks">
             <span class="mode-icon">🖱</span>
@@ -144,6 +156,7 @@
         <button id="btn-players" class="btn btn-small" title="Spieler">👥 <span id="g-players-count"></span></button>
         <button id="btn-menu" class="btn btn-small btn-quiet" title="Mehr">⋯</button>
         <div id="menu" class="menu" hidden>
+          <button class="theme-btn theme-menu"></button>
           <button id="btn-giveup">Aufgeben</button>
           <button id="btn-endround" class="host-only">Runde für alle beenden</button>
         </div>
@@ -180,11 +193,15 @@
 
   <!-- ============ Ergebnis ============ -->
   <section id="view-results" class="view results-view" hidden>
-    <header class="topbar"><span class="wordmark">Wikirace</span></header>
+    <header class="topbar">
+      <span class="wordmark">Wikirace</span>
+      <button class="btn btn-quiet theme-btn" title="Hell/Dunkel umschalten"></button>
+    </header>
+    <canvas id="confetti" aria-hidden="true"></canvas>
     <div class="results-inner">
-      <h1 class="results-title">Ergebnis</h1>
-      <p id="r-summary" class="r-summary"></p>
-      <div id="podium" class="podium"></div>
+      <div id="win-hero" class="win-hero"></div>
+      <div id="win-route" class="win-route"></div>
+      <h3 class="rl-title">Alle Spieler</h3>
       <ol id="r-list" class="rlist"></ol>
       <button id="btn-again" class="btn btn-primary btn-block btn-big host-only">Nächste Runde</button>
       <p id="r-wait" class="wait"><span class="dot-pulse"></span> Der Host startet gleich die nächste Runde …</p>
