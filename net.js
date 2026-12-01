@@ -226,8 +226,9 @@
         p.current = title;
         if (norm(title) === norm(room.settings.target)) {
           p.finished = true; p.time = now - room.startedAt;
-          // Wer zuerst ankommt, beendet die Runde – in beiden Modi
-          return endRound();
+          // "Auf Zeit": Wer zuerst ankommt, beendet die Runde.
+          // "Wenigste Klicks": weiter, bis alle fertig sind oder das Zeitlimit abläuft.
+          if (room.settings.mode === 'speed') return endRound();
         }
         broadcast();
         return checkRoundEnd();
