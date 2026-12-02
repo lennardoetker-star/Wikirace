@@ -207,6 +207,10 @@ body:not(.can-route) .route-only { display: none !important; }
 .switch input:focus-visible + .switch-ui { outline: 2px solid var(--blue); outline-offset: 2px; }
 .switch-text { line-height: 1.35; }
 .route-hint { margin: -4px 0 16px; padding: 10px 12px; border-radius: var(--r); background: var(--blue-soft); color: var(--text); font-size: .9rem; }
+.route-hint.warn { background: color-mix(in srgb, var(--gold) 18%, var(--surface)); }
+.wlang-note { flex-basis: 100%; padding-left: 100px; margin-top: -6px; }
+@media (max-width: 600px) { .wlang-note { padding-left: 0; } }
+.tag.lang { background: transparent; border: 1px solid var(--border); }
 .eyebrow .by { text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--muted); }
 
 /* ---------- Spiel ---------- */

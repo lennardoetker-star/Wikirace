@@ -135,11 +135,12 @@
         </div>
 
         <div class="sub-row">
-          <span class="field-label inline">Wikipedia</span>
-          <div class="chips" id="set-lang">
-            <button class="chip" data-v="de">Deutsch</button>
-            <button class="chip" data-v="en">English</button>
+          <span class="field-label inline">Deine Wikipedia</span>
+          <div class="chips" id="set-wlang">
+            <button class="chip" data-v="de">🇩🇪 Deutsch</button>
+            <button class="chip" data-v="en">🇬🇧 English</button>
           </div>
+          <span class="muted small wlang-note">Stellt jeder für sich ein</span>
         </div>
 
         <div class="panel-head route-head"><h2>Route</h2>
@@ -154,6 +155,7 @@
           <span class="switch-text"><b>Alle dürfen Start &amp; Ziel wählen</b><br><span class="muted small">Mitspieler können Artikel suchen und würfeln</span></span>
         </label>
         <p id="route-open-hint" class="route-hint" hidden>🔓 Der Host hat die Route freigegeben – du darfst Start und Ziel mit aussuchen.</p>
+        <p id="wlang-hint" class="route-hint warn" hidden></p>
         <div class="route">
           <div class="route-slot">
             <div class="eyebrow" id="eyebrow-start">Start</div>

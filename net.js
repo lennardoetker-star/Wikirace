@@ -56,11 +56,28 @@
   const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 20) || 'Spieler';
 
   // ======================= Host: Lobby-Logik =======================
+  // Start/Ziel sind sprachunabhängig: { q: Wikidata-ID, de: 'Titel', en: 'Title' }
+  const LANGS = ['de', 'en'];
+  function cleanRoute(o) {
+    if (!o || typeof o !== 'object') return null;
+    const r = { q: /^Q\d+$/.test(String(o.q || '')) ? String(o.q) : null };
+    for (const l of LANGS) r[l] = o[l] ? String(o[l]).slice(0, 256) : null;
+    return r.de || r.en ? r : null;
+  }
+  const cleanLang = (l) => (LANGS.includes(l) ? l : null);
+  // In welcher Sprache spielt jemand? Eigene Wahl, wenn es Start und Ziel dort gibt – sonst eine, in der es beide gibt
+  function playLang(p) {
+    const s = room.settings;
+    const ok = (l) => s.start && s.target && s.start[l] && s.target[l];
+    if (ok(p.wlang)) return p.wlang;
+    return LANGS.find(ok) || null;
+  }
+
   const cleanFcode = (c) => { c = String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return c.length === 6 ? c : null; };
 
   function newPlayer(id, name) {
     return {
-      id, name: cleanName(name), fcode: null, conn: null, local: false, connected: true, lastSeen: Date.now(),
+      id, name: cleanName(name), fcode: null, wlang: 'de', plang: null, conn: null, local: false, connected: true, lastSeen: Date.now(),
       clicks: 0, path: [], current: null, finished: false, gaveUp: false, time: null,
     };
   }
@@ -68,11 +85,14 @@
   function createRoom(code, saved) {
     const r = {
       code, hostId: me.playerId, status: 'lobby', round: 0,
-      settings: { mode: 'speed', timeLimit: 10, lang: 'de', start: null, target: null, openRoute: false, startBy: null, targetBy: null },
+      settings: { mode: 'speed', timeLimit: 10, start: null, target: null, openRoute: false, startBy: null, targetBy: null },
       players: new Map(), startedAt: null, endsAt: null, timer: null,
     };
     if (saved && saved.code === code) {
       Object.assign(r, { status: saved.status, round: saved.round, settings: saved.settings, startedAt: saved.startedAt, endsAt: saved.endsAt });
+      // Gespeicherte Lobby aus einer älteren Version (Start/Ziel als reiner Text)
+      if (typeof r.settings.start === 'string') r.settings.start = null;
+      if (typeof r.settings.target === 'string') r.settings.target = null;
       for (const p of saved.players) {
         r.players.set(p.id, { ...newPlayer(p.id, p.name), ...p, conn: null, local: false, connected: false, lastSeen: Date.now() });
       }
@@ -102,7 +122,7 @@
       startedAt: room.startedAt, endsAt: room.endsAt, serverNow: Date.now(), round: room.round,
       ranking: room.status === 'results' ? ranking() : null,
       players: [...room.players.values()].map((p) => ({
-        id: p.id, name: p.name, fcode: p.fcode || null, connected: p.connected,
+        id: p.id, name: p.name, fcode: p.fcode || null, wlang: p.wlang, plang: p.plang, connected: p.connected,
         clicks: p.clicks, finished: p.finished, gaveUp: p.gaveUp, time: p.time,
         path: playing ? null : p.path,       // Wege erst nach der Runde zeigen
         current: playing ? null : p.current,
@@ -151,7 +171,7 @@
     broadcast();
   }
 
-  function joinPlayer(playerId, name, c, fcode) {
+  function joinPlayer(playerId, name, c, fcode, wlang) {
     const id = typeof playerId === 'string' && playerId.length <= 64 ? playerId : String(Math.random()).slice(2);
     let p = room.players.get(id);
     if (p) {
@@ -169,6 +189,7 @@
     p.conn = c || null;
     p.local = !c;
     if (cleanFcode(fcode)) p.fcode = cleanFcode(fcode);
+    if (cleanLang(wlang)) p.wlang = wlang;
     p.connected = true;
     p.lastSeen = Date.now();
     broadcast();
@@ -185,6 +206,7 @@
     switch (type) {
       case 'ping': return;
       case 'rename': p.name = cleanName(d); return broadcast();
+      case 'set_wlang': if (cleanLang(d)) { p.wlang = d; broadcast(); } return;
 
       case 'update_settings': {
         if (room.status === 'playing') return;
@@ -195,12 +217,9 @@
           if (['speed', 'clicks'].includes(d.mode)) s.mode = d.mode;
           if ([3, 5, 10, 15, 20, 30].includes(Number(d.timeLimit))) s.timeLimit = Number(d.timeLimit);
           if ('openRoute' in d) s.openRoute = !!d.openRoute;
-          if (['de', 'en'].includes(d.lang) && d.lang !== s.lang) {
-            s.lang = d.lang; s.start = null; s.target = null; s.startBy = null; s.targetBy = null;
-          }
         }
-        if ('start' in d) { s.start = d.start ? String(d.start).slice(0, 256) : null; s.startBy = s.start ? p.name : null; }
-        if ('target' in d) { s.target = d.target ? String(d.target).slice(0, 256) : null; s.targetBy = s.target ? p.name : null; }
+        if ('start' in d) { s.start = cleanRoute(d.start); s.startBy = s.start ? p.name : null; }
+        if ('target' in d) { s.target = cleanRoute(d.target); s.targetBy = s.target ? p.name : null; }
         return broadcast();
       }
 
@@ -208,10 +227,15 @@
         if (!isHost || room.status === 'playing') return;
         const { start, target, timeLimit } = room.settings;
         if (!start || !target) return fail('Start- und Zielartikel festlegen.');
-        if (norm(start) === norm(target)) return fail('Start und Ziel müssen verschieden sein.');
+        if ((start.q && start.q === target.q) || LANGS.some((l) => start[l] && norm(start[l]) === norm(target[l]))) {
+          return fail('Start und Ziel müssen verschieden sein.');
+        }
+        if (!LANGS.some((l) => start[l] && target[l])) return fail('Start und Ziel gibt es in keiner gemeinsamen Sprache.');
         for (const [id, x] of room.players) {
           if (!x.connected) { room.players.delete(id); continue; }
-          Object.assign(x, { clicks: 0, path: [start], current: start, finished: false, gaveUp: false, time: null });
+          x.plang = playLang(x);
+          const first = start[x.plang];
+          Object.assign(x, { clicks: 0, path: [first], current: first, finished: false, gaveUp: false, time: null });
         }
         room.round += 1;
         room.status = 'playing';
@@ -228,10 +252,13 @@
         if (now < room.startedAt || (room.endsAt && now > room.endsAt + 1000)) return;
         const title = String(d.title || '').slice(0, 256);
         if (!title || norm(title) === norm(p.current)) return;
+        const q = /^Q\d+$/.test(String(d.q || '')) ? String(d.q) : null;
         p.clicks += 1;
         p.path.push(title);
         p.current = title;
-        if (norm(title) === norm(room.settings.target)) {
+        const target = room.settings.target;
+        // Ziel erreicht: gleicher Wikidata-Eintrag (sprachübergreifend) oder gleicher Titel in der eigenen Sprache
+        if ((q && target.q && q === target.q) || norm(title) === norm(target[p.plang])) {
           p.finished = true; p.time = now - room.startedAt;
           // "Auf Zeit": Wer zuerst ankommt, beendet die Runde.
           // "Wenigste Klicks": weiter, bis alle fertig sind oder das Zeitlimit abläuft.
@@ -286,12 +313,12 @@
     checkRoundEnd();
   }
 
-  function startHost({ name, playerId, resume, fcode }) {
+  function startHost({ name, playerId, resume, fcode, wlang }) {
     stopAll();
     left = false;
     const saved = resume ? store.get(HOST_SAVE_KEY) : null;
     const code = saved ? saved.code : makeCode();
-    me = { playerId, name, code, fcode };
+    me = { playerId, name, code, fcode, wlang };
     let tries = 0;
 
     const open = () => {
@@ -301,7 +328,7 @@
         room = createRoom(code, saved);
         if (room.status === 'playing' && room.endsAt && Date.now() > room.endsAt) room.status = 'results';
         armTimer();
-        joinPlayer(playerId, name, null, fcode);
+        joinPlayer(playerId, name, null, fcode, me.wlang);
         fire('connected');
       });
       peer.on('connection', (c) => {
@@ -309,7 +336,7 @@
         c.on('data', (msg) => {
           if (!msg || typeof msg.t !== 'string' || !room) return;
           if (msg.t === 'join') {
-            const p = joinPlayer(msg.d && msg.d.playerId, msg.d && msg.d.name, c, msg.d && msg.d.fcode);
+            const p = joinPlayer(msg.d && msg.d.playerId, msg.d && msg.d.name, c, msg.d && msg.d.fcode, msg.d && msg.d.wlang);
             pid = p ? p.id : null;
           } else if (pid) handle(pid, msg.t, msg.d);
         });
@@ -321,7 +348,7 @@
         if (e.type === 'unavailable-id') {
           try { peer.destroy(); } catch {}
           if (saved && tries++ < 8) return later(open, 2500); // alte ID nach Neuladen noch belegt
-          if (!saved) return startHost({ name, playerId, fcode }); // Code zufällig vergeben → neuer Code
+          if (!saved) return startHost({ name, playerId, fcode, wlang }); // Code zufällig vergeben → neuer Code
           store.set(HOST_SAVE_KEY, null);
           return fire('error_msg', 'Lobby konnte nicht wiederhergestellt werden.');
         }
@@ -347,16 +374,16 @@
   }
 
   // ======================= Gast =======================
-  function startGuest({ code, name, playerId, fcode }) {
+  function startGuest({ code, name, playerId, fcode, wlang }) {
     stopAll();
     left = false;
     code = String(code || '').toUpperCase().trim();
-    me = { playerId, name, code, fcode };
+    me = { playerId, name, code, fcode, wlang };
     store.set(HOST_SAVE_KEY, null);
     let opened = false;
     const my = gen;
     const alive = () => my === gen && !left;
-    const retry = (ms) => later(() => alive() && startGuest({ code, name: me.name, playerId, fcode: me.fcode }), ms);
+    const retry = (ms) => later(() => alive() && startGuest({ ...me, code }), ms);
 
     peer = new Peer(PEER_OPTS);
     peer.on('open', () => {
@@ -373,7 +400,7 @@
         if (!alive()) return;
         opened = true; retries = 0; clearTimeout(timeout);
         role = 'guest';
-        c.send({ t: 'join', d: { name: me.name, playerId, fcode: me.fcode } });
+        c.send({ t: 'join', d: { name: me.name, playerId, fcode: me.fcode, wlang: me.wlang } });
         for (const m of pending.splice(0)) c.send(m);
         every(() => c.open && c.send({ t: 'ping' }), PING_MS);
         fire('connected');
@@ -406,6 +433,7 @@
   window.Net = {
     on(t, h) { (handlers[t] = handlers[t] || []).push(h); },
     emit(type, data) {
+      if (type === 'set_wlang' && me) me.wlang = data; // fürs Wiederverbinden merken
       if (type === 'create_room') return startHost(data || {});
       if (type === 'resume_host') return startHost({ ...(data || {}), resume: true });
       if (type === 'join_room') { pending = []; retries = 0; return startGuest(data || {}); }

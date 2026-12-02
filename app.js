@@ -55,7 +55,24 @@
   }
 
   // ---------- Wikipedia ----------
-  const lang = () => (S ? S.settings.lang : 'de');
+  // Jeder spielt Wikipedia in seiner eigenen Sprache
+  const LANGS = ['de', 'en'];
+  const myWL = () => { const l = store.get('wr_wlang'); return LANGS.includes(l) ? l : 'de'; };
+  // Sprache, in der ich gerade spiele / die Lobby-Vorschau sehe
+  function lang() {
+    const m = S && me();
+    if (S && S.status !== 'lobby' && m && m.plang) return m.plang;
+    const st = S && S.settings, my = myWL();
+    if (st && st.start && st.target) {
+      if (st.start[my] && st.target[my]) return my;
+      const l = LANGS.find((x) => st.start[x] && st.target[x]);
+      if (l) return l;
+    }
+    return my;
+  }
+  // Titel eines Start-/Zielartikels in der passenden Sprache
+  const T = (o) => (!o ? '' : o[lang()] || o[myWL()] || o.de || o.en || '');
+  const LANG_NAME = { de: 'Deutsch', en: 'Englisch' };
   const api = (params, l = lang()) => {
     const u = new URL(`https://${l}.wikipedia.org/w/api.php`);
     Object.entries({ format: 'json', formatversion: 2, origin: '*', ...params }).forEach(([k, v]) => u.searchParams.set(k, v));
@@ -69,9 +86,11 @@
   async function fetchArticle(title) {
     const key = lang() + '|' + norm(title);
     if (cache.has(key)) return cache.get(key);
-    const d = await api({ action: 'parse', page: title, prop: 'text|displaytitle', redirects: 1, disableeditsection: 1, disablelimitreport: 1, useskin: 'vector-2022' });
+    const d = await api({ action: 'parse', page: title, prop: 'text|displaytitle|properties', redirects: 1, disableeditsection: 1, disablelimitreport: 1, useskin: 'vector-2022' });
     if (d.error) throw new Error(d.error.info || 'Artikel nicht gefunden');
-    const res = { title: d.parse.title, displaytitle: d.parse.displaytitle, html: d.parse.text };
+    const props = d.parse.properties || {};
+    const q = Array.isArray(props) ? (props.find((x) => x.name === 'wikibase_item') || {})['*'] : props.wikibase_item;
+    const res = { title: d.parse.title, displaytitle: d.parse.displaytitle, html: d.parse.text, q: q || null };
     cache.set(key, res);
     cache.set(lang() + '|' + norm(res.title), res);
     return res;
@@ -83,6 +102,14 @@
     if (!p || p.missing || p.invalid || p.ns !== 0) return null;
     if (p.pageprops && 'disambiguation' in p.pageprops) return null;
     return p.title;
+  }
+
+  // Artikel in der eigenen Sprache → sprachunabhängiger Eintrag { q, de, en }
+  async function routeObj(title, l) {
+    const other = l === 'de' ? 'en' : 'de';
+    const d = await api({ action: 'query', titles: title, redirects: 1, prop: 'pageprops|langlinks', ppprop: 'wikibase_item', lllang: other }, l);
+    const p = d.query.pages[0];
+    return { q: (p.pageprops && p.pageprops.wikibase_item) || null, [l]: p.title, [other]: p.langlinks && p.langlinks[0] ? p.langlinks[0].title : null };
   }
 
   const infoCache = new Map();
@@ -368,7 +395,7 @@
       const href = a.getAttribute('href') || '';
       if (href.startsWith('#')) continue;                  // Fußnoten & Abschnitte
       const t = linkTitle(a);
-      if (t) { a.dataset.wr = t; a.classList.add('wr-link'); if (norm(t) === norm(S.settings.target)) a.classList.add('wr-target'); }
+      if (t) { a.dataset.wr = t; a.classList.add('wr-link'); }
       else a.classList.add('wr-dead');
       a.removeAttribute('title');
     }
@@ -550,7 +577,7 @@
       if (!S || S.round !== round || S.status !== 'playing') return;
       currentTitle = art.title;
       if (!isBack) stack.push(art.title);
-      socket.emit('navigate', { title: art.title, round });
+      socket.emit('navigate', { title: art.title, q: art.q, round });
       renderTrail();
     } catch (e) {
       toast('Artikel konnte nicht geladen werden: ' + e.message);
@@ -587,7 +614,7 @@
   }
   $('#peek-close').onclick = () => ($('#peek').hidden = true);
   $('#peek').onclick = (e) => { if (e.target.id === 'peek') $('#peek').hidden = true; };
-  $('#g-target-btn').onclick = () => S && peek(S.settings.target);
+  $('#g-target-btn').onclick = () => S && peek(T(S.settings.target));
 
   // ---------- Netzwerk ----------
   const socket = window.Net;
@@ -624,7 +651,7 @@
   $('#btn-create').onclick = () => {
     if (!getName()) { $('#name').focus(); return toast('Bitte zuerst einen Namen eingeben.'); }
     toast('Lobby wird erstellt …');
-    socket.emit('create_room', { name: getName(), playerId, fcode: F.code() });
+    socket.emit('create_room', { name: getName(), playerId, fcode: F.code(), wlang: myWL() });
   };
   const join = () => {
     const code = $('#join-code').value.trim().toUpperCase();
@@ -632,7 +659,7 @@
     if (code.length !== 4) { $('#join-code').focus(); return toast('Der Code hat 4 Zeichen.'); }
     roomCode = code;
     toast('Verbinde …');
-    socket.emit('join_room', { code, name: getName(), playerId, fcode: F.code() });
+    socket.emit('join_room', { code, name: getName(), playerId, fcode: F.code(), wlang: myWL() });
   };
   $('#btn-join').onclick = join;
   $('#join-code').onkeydown = (e) => { if (e.key === 'Enter') join(); };
@@ -649,7 +676,7 @@
     socket.emit('leave'); leaveLocal();
   };
 
-  for (const [id, key] of [['#set-mode', 'mode'], ['#set-time', 'timeLimit'], ['#set-lang', 'lang']]) {
+  for (const [id, key] of [['#set-mode', 'mode'], ['#set-time', 'timeLimit']]) {
     $(id).addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b || !isHost()) return;
@@ -663,9 +690,16 @@
     const input = $(which === 'start' ? '#in-start' : '#in-target');
     input.disabled = true;
     try {
-      const t = await resolveTitle(raw);
+      const my = myWL();
+      const t = await resolveTitle(raw, my);
       if (!t) toast(`„${raw}“ gibt es nicht (oder ist eine Begriffsklärung).`);
-      else { socket.emit('update_settings', { [which]: t }); input.value = ''; input.blur(); }
+      else {
+        const obj = await routeObj(t, my);
+        socket.emit('update_settings', { [which]: obj });
+        input.value = ''; input.blur();
+        const other = LANGS.find((l) => !obj[l]);
+        if (other) toast(`„${t}“ gibt es nicht auf ${LANG_NAME[other]} – wer ${LANG_NAME[other]} spielt, spielt diese Runde auf ${LANG_NAME[my]}.`, 5000);
+      }
     } catch { toast('Wikipedia nicht erreichbar.'); }
     input.disabled = false;
   }
@@ -678,7 +712,7 @@
       if (q.length < 2) return;
       timer = setTimeout(async () => {
         try {
-          const d = await api({ action: 'opensearch', search: q, limit: 8, namespace: 0 });
+          const d = await api({ action: 'opensearch', search: q, limit: 8, namespace: 0 }, myWL());
           list.innerHTML = (d[1] || []).map((t) => `<option value="${esc(t)}">`).join('');
         } catch {}
       }, 200);
@@ -697,22 +731,26 @@
     btns.forEach((b) => (b.disabled = true));
     try {
       let start, target;
+      const my = myWL();
       if (hard) {
         for (let tries = 0; tries < 5 && !(start && target); tries++) {
-          const d = await api({ action: 'query', generator: 'random', grnnamespace: 0, grnlimit: 10, prop: 'pageprops', ppprop: 'disambiguation' });
+          const d = await api({ action: 'query', generator: 'random', grnnamespace: 0, grnlimit: 10, prop: 'pageprops', ppprop: 'disambiguation' }, my);
           const good = d.query.pages.filter((p) => !(p.pageprops && 'disambiguation' in p.pageprops)).map((p) => p.title);
           start = start || good[0];
           target = target || good.find((t) => t !== start);
         }
       } else {
-        const pool = [...(window.ARTICLES[lang()] || [])].sort(() => Math.random() - 0.5);
+        const pool = [...(window.ARTICLES[my] || [])].sort(() => Math.random() - 0.5);
         for (const cand of pool) {
-          const t = await resolveTitle(cand).catch(() => null);
+          const t = await resolveTitle(cand, my).catch(() => null);
           if (!t) continue;
           if (!start) start = t; else if (t !== start) { target = t; break; }
         }
       }
-      if (start && target) socket.emit('update_settings', { start, target });
+      if (start && target) {
+        const [a, b] = await Promise.all([routeObj(start, my), routeObj(target, my)]);
+        socket.emit('update_settings', { start: a, target: b });
+      }
       else toast('Keine Artikel gefunden – nochmal versuchen.');
     } catch { toast('Wikipedia nicht erreichbar.'); }
     btns.forEach((b) => (b.disabled = false));
@@ -724,8 +762,15 @@
   };
   $('#btn-random').onclick = () => randomPair(false);
   $('#btn-random-hard').onclick = () => randomPair(true);
-  $('#card-start').onclick = () => S && S.settings.start && peek(S.settings.start, 'Start');
-  $('#card-target').onclick = () => S && S.settings.target && peek(S.settings.target, 'Ziel');
+  $('#card-start').onclick = () => S && S.settings.start && peek(T(S.settings.start), 'Start');
+  $('#card-target').onclick = () => S && S.settings.target && peek(T(S.settings.target), 'Ziel');
+  $('#set-wlang').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || b.dataset.v === myWL()) return;
+    store.set('wr_wlang', b.dataset.v);
+    socket.emit('set_wlang', b.dataset.v);
+    if (S && S.status === 'lobby') renderLobby();
+  });
 
   $('#btn-start').onclick = () => socket.emit('start_game');
   $('#lobby-players').addEventListener('click', (e) => {
@@ -770,12 +815,15 @@
     if (p.id === S.hostId) tags.push('<span class="tag">Host</span>');
     if (p.id === playerId) tags.push('<span class="tag you">Du</span>');
     if (!p.connected) tags.push('<span class="tag">offline</span>');
+    const pl = S.status === 'lobby' ? p.wlang : (p.plang || p.wlang);
+    if (pl && S.players.some((x) => (S.status === 'lobby' ? x.wlang : (x.plang || x.wlang)) !== pl)) tags.push(`<span class="tag lang" title="spielt auf ${LANG_NAME[pl] || pl}">${String(pl).toUpperCase()}</span>`);
     return `<li class="${p.connected ? '' : 'offline'}">${avatar(p)}<span class="pname">${esc(p.name)}</span>${tags.join('')}${extra}</li>`;
   }
 
   const shownCards = {};
-  async function renderCard(which, title) {
+  async function renderCard(which, obj) {
     const el = $(`#card-${which}`);
+    const title = T(obj);
     if (!title) {
       shownCards[which] = null;
       el.className = 'acard empty';
@@ -808,7 +856,14 @@
     }).join('');
     renderInviteList();
     $$('#set-mode .mode-card').forEach((b) => { b.classList.toggle('on', b.dataset.v === st.mode); b.disabled = !isHost(); });
-    for (const [id, v] of [['#set-time', String(st.timeLimit)], ['#set-lang', st.lang]]) {
+    $$('#set-wlang .chip').forEach((b) => b.classList.toggle('on', b.dataset.v === myWL()));
+    {
+      const my = myWL(), l = lang();
+      const hint = $('#wlang-hint');
+      hint.hidden = !(st.start && st.target) || l === my;
+      if (!hint.hidden) hint.textContent = `Diese Route gibt es nicht auf ${LANG_NAME[my]} – du spielst diese Runde auf ${LANG_NAME[l]}.`;
+    }
+    for (const [id, v] of [['#set-time', String(st.timeLimit)]]) {
       $$(`${id} .chip`).forEach((b) => { b.classList.toggle('on', b.dataset.v === v); b.disabled = !isHost(); });
     }
     $('#time-row').hidden = st.mode !== 'clicks';
@@ -834,19 +889,19 @@
   function renderGame() {
     show('game');
     const st = S.settings;
-    $('#g-target').textContent = st.target;
+    $('#g-target').textContent = T(st.target);
     $('#mode-label').textContent = st.mode === 'clicks' ? `${modeName(st.mode)} · ${st.timeLimit} min` : modeName(st.mode);
     $('#g-timer-label').textContent = st.mode === 'clicks' ? 'Restzeit' : 'Zeit';
-    $('#cd-start').textContent = st.start;
-    $('#cd-target').textContent = st.target;
+    $('#cd-start').textContent = T(st.start);
+    $('#cd-target').textContent = T(st.target);
     const m = me();
     $('#g-clicks').textContent = m ? m.clicks : 0;
     $('#g-players-count').textContent = S.players.length;
 
     if (loadedRound !== S.round) {
       loadedRound = S.round;
-      stack = S.me.path && S.me.path.length ? [...S.me.path] : [st.start];
-      currentTitle = S.me.current || st.start;
+      stack = S.me.path && S.me.path.length ? [...S.me.path] : [T(st.start)];
+      currentTitle = S.me.current || T(st.start);
       loadArticle(currentTitle).catch((e) => toast('Startartikel konnte nicht geladen werden: ' + e.message));
       renderTrail();
     }
@@ -887,7 +942,7 @@
         <span class="win-badge">${iWon ? '🎉 Du hast gewonnen!' : 'Gewinner'}</span>
         <div class="win-avatar"><span class="win-crown">👑</span>${avatar(winner)}</div>
         <h1 class="win-name">${esc(winner.name)}</h1>
-        <p class="win-sub">${esc(st.start)} → <b>${esc(st.target)}</b></p>
+        <p class="win-sub">${esc(T(st.start))} → <b>${esc(T(st.target))}</b></p>
         <div class="win-stats">
           <div class="ws"><b>${fmtTime(winner.time)}</b><span>Zeit</span></div>
           <div class="ws"><b>${winner.clicks}</b><span>${winner.clicks === 1 ? 'Klick' : 'Klicks'}</span></div>
@@ -898,7 +953,7 @@
       hero.innerHTML = `
         <div class="fail-emoji">⌛</div>
         <h1 class="win-name">Niemand hat's geschafft</h1>
-        <p class="win-sub">${esc(st.start)} → <b>${esc(st.target)}</b></p>`;
+        <p class="win-sub">${esc(T(st.start))} → <b>${esc(T(st.target))}</b></p>`;
     }
 
     const route = $('#win-route');
@@ -1083,7 +1138,7 @@
     if (S) { socket.emit('leave'); leaveLocal(); }
     roomCode = code;
     toast('Verbinde …');
-    socket.emit('join_room', { code, name: getName(), playerId, fcode: F.code() });
+    socket.emit('join_room', { code, name: getName(), playerId, fcode: F.code(), wlang: myWL() });
   }
 
   $('#friend-list').addEventListener('click', (e) => {
@@ -1175,7 +1230,7 @@
   show('home');
   if (roomCode) {
     toast('Verbinde …');
-    if (socket.canResumeHost(roomCode)) socket.emit('resume_host', { name: getName(), playerId, fcode: F.code() });
-    else socket.emit('join_room', { code: roomCode, name: getName(), playerId, fcode: F.code() });
+    if (socket.canResumeHost(roomCode)) socket.emit('resume_host', { name: getName(), playerId, fcode: F.code(), wlang: myWL() });
+    else socket.emit('join_room', { code: roomCode, name: getName(), playerId, fcode: F.code(), wlang: myWL() });
   }
 })();

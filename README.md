@@ -8,7 +8,7 @@ Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
 - **Lobbys** mit 4-stelligem Code oder Einladungslink (`?room=CODE`), bis zu 20 Spieler
 - **Modi:** ⏱ *Auf Zeit* (wer zuerst ankommt, gewinnt – Runde sofort vorbei) und 🖱 *Wenigste Klicks* (Runde läuft, bis alle fertig sind oder das Zeitlimit von 3 / 5 / 10 / 15 / 30 Minuten abläuft; Gleichstand → Zeit)
 - Artikel im **Original-Wikipedia-Design** (Vector 2022, echte Wikipedia-Styles) mit **Inhaltsverzeichnis** (PC: links, mitlaufend; Handy: Knopf neben der Überschrift)
-- Deutsche oder englische Wikipedia
+- Jeder wählt **seine eigene Wikipedia** (Deutsch/Englisch) – Start und Ziel werden automatisch übersetzt, das Ankommen wird sprachübergreifend erkannt (Wikidata)
 - Start/Ziel: selbst eingeben (mit Vorschlägen), zufällig aus bekannten Artikeln oder komplett zufällig
 - Der Host kann Start & Ziel **für alle freigeben** – dann dürfen alle Mitspieler Artikel suchen und würfeln
 - Live-Rangliste, Countdown, „Zurück“ (zählt als Klick), Aufgeben, Ergebnis mit dem Weg jedes Spielers
