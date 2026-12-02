@@ -96,7 +96,10 @@
         <div class="panel code-panel">
           <div class="eyebrow">Lobby-Code</div>
           <div id="lobby-code" class="big-code">----</div>
-          <button id="btn-copy" class="btn btn-block">🔗 Einladungslink kopieren</button>
+          <div class="invite-btns">
+            <button id="btn-copy" class="btn">🔗 Link kopieren</button>
+            <button id="btn-qr" class="btn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2zM16 16h2v2h-2z"/></svg> QR-Code</button>
+          </div>
         </div>
         <div class="panel">
           <div class="panel-head"><h2>Spieler</h2><span id="player-count" class="count"></span></div>
@@ -271,9 +274,26 @@
     </div>
   </div>
 
+  <!-- QR-Code zum Einladen -->
+  <div id="qr-pop" class="overlay" hidden>
+    <div class="panel qr-card">
+      <button id="qr-close" class="btn btn-quiet btn-small peek-x" aria-label="Schließen">✕</button>
+      <div class="eyebrow">Zum Beitreten scannen</div>
+      <h2 class="serif">Komm in meine Lobby!</h2>
+      <div id="qr-box" class="qr-box" aria-label="QR-Code"></div>
+      <div class="qr-code-label">Lobby-Code <b id="qr-code-text">----</b></div>
+      <p class="muted small qr-help">Mit der Handykamera scannen – der Link öffnet Wikirace direkt in dieser Lobby.</p>
+      <div class="qr-actions">
+        <button id="qr-copy" class="btn">🔗 Link kopieren</button>
+        <button id="qr-share" class="btn btn-primary">Teilen</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" hidden></div>
 
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
   <script src="net.js"></script>
   <script src="friends.js"></script>
   <script src="articles.js"></script>

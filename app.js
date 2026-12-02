@@ -666,10 +666,39 @@
   $('#name').onkeydown = (e) => { if (e.key === 'Enter') ($('#join-code').value ? join() : $('#btn-create').click()); };
 
   // ---------- Lobby ----------
-  $('#btn-copy').onclick = async () => {
-    const link = `${location.origin}${location.pathname}?room=${roomCode}`;
+  const inviteLink = () => `${location.origin}${location.pathname}?room=${roomCode}`;
+  async function copyInvite() {
+    const link = inviteLink();
     try { await navigator.clipboard.writeText(link); toast('Einladungslink kopiert!'); }
     catch { prompt('Link zum Teilen:', link); }
+  }
+  $('#btn-copy').onclick = copyInvite;
+
+  // ---------- QR-Code zum Einladen ----------
+  function qrSvg(text) {
+    const qr = window.qrcode(0, 'M');   // Fehlerkorrektur M – gut lesbar, auch auf Bildschirmen
+    qr.addData(text, 'Byte');
+    qr.make();
+    const n = qr.getModuleCount(), q = 2; // 2 Felder Ruhezone, der Rest kommt vom weißen Kasten
+    let d = '';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x + q} ${y + q}h1v1h-1z`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 2 * q} ${n + 2 * q}" shape-rendering="crispEdges"><path fill="#202122" d="${d}"/></svg>`;
+  }
+  $('#btn-qr').onclick = () => {
+    if (!roomCode) return;
+    if (!window.qrcode) return toast('QR-Code wird noch geladen – gleich nochmal versuchen.');
+    $('#qr-box').innerHTML = qrSvg(inviteLink());
+    $('#qr-code-text').textContent = roomCode;
+    $('#qr-share').hidden = !navigator.share;
+    $('.qr-actions').classList.toggle('single', !navigator.share);
+    $('#qr-pop').hidden = false;
+  };
+  $('#qr-close').onclick = () => ($('#qr-pop').hidden = true);
+  $('#qr-pop').onclick = (e) => { if (e.target.id === 'qr-pop') $('#qr-pop').hidden = true; };
+  $('#qr-copy').onclick = copyInvite;
+  $('#qr-share').onclick = async () => {
+    try { await navigator.share({ title: 'Wikirace', text: `Komm in meine Wikirace-Lobby! Code: ${roomCode}`, url: inviteLink() }); }
+    catch (err) { if (!err || err.name !== 'AbortError') copyInvite(); }
   };
   $('#btn-leave').onclick = () => {
     if (isHost() && S.players.length > 1 && !confirm('Wenn du als Host gehst, wird die Lobby für alle geschlossen. Trotzdem verlassen?')) return;

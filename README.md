@@ -5,7 +5,7 @@ Wikipedia-Rennen mit Freunden: Alle starten im selben Artikel und müssen nur ü
 Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
 
 ## Funktionen
-- **Lobbys** mit 4-stelligem Code oder Einladungslink (`?room=CODE`), bis zu 20 Spieler
+- **Lobbys** mit 4-stelligem Code, Einladungslink (`?room=CODE`) oder **QR-Code zum Scannen**, bis zu 20 Spieler
 - **Modi:** ⏱ *Auf Zeit* (wer zuerst ankommt, gewinnt – Runde sofort vorbei) und 🖱 *Wenigste Klicks* (Runde läuft, bis alle fertig sind oder das Zeitlimit von 3 / 5 / 10 / 15 / 30 Minuten abläuft; Gleichstand → Zeit)
 - Artikel im **Original-Wikipedia-Design** (Vector 2022, echte Wikipedia-Styles) mit **Inhaltsverzeichnis** (PC: links, mitlaufend; Handy: Knopf neben der Überschrift)
 - Jeder wählt **seine eigene Wikipedia** (Deutsch/Englisch) – Start und Ziel werden automatisch übersetzt, das Ankommen wird sprachübergreifend erkannt (Wikidata)
