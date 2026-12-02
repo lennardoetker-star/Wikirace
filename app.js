@@ -42,6 +42,7 @@
   const norm = (t) => String(t || '').replace(/_/g, ' ').trim().toLowerCase();
   const me = () => S && S.players.find((p) => p.id === playerId);
   const isHost = () => S && S.hostId === playerId;
+  const canRoute = () => !!S && (S.hostId === playerId || !!S.settings.openRoute);
   const getName = () => { const n = $('#name').value.trim(); store.set('wr_name', n); return n; };
   const show = (view) => { for (const v of $$('.view')) v.hidden = v.id !== `view-${view}`; };
 
@@ -658,7 +659,7 @@
 
   async function setArticle(which, raw) {
     raw = raw.trim();
-    if (!raw || !isHost()) return;
+    if (!raw || !canRoute()) return;
     const input = $(which === 'start' ? '#in-start' : '#in-target');
     input.disabled = true;
     try {
@@ -691,7 +692,7 @@
   }
 
   async function randomPair(hard) {
-    if (!isHost()) return;
+    if (!canRoute()) return;
     const btns = [$('#btn-random'), $('#btn-random-hard')];
     btns.forEach((b) => (b.disabled = true));
     try {
@@ -716,6 +717,11 @@
     } catch { toast('Wikipedia nicht erreichbar.'); }
     btns.forEach((b) => (b.disabled = false));
   }
+  $('#set-openroute').onchange = (e) => {
+    if (!isHost()) return;
+    socket.emit('update_settings', { openRoute: e.target.checked });
+    toast(e.target.checked ? 'Alle dürfen jetzt Start & Ziel wählen' : 'Nur du wählst jetzt Start & Ziel');
+  };
   $('#btn-random').onclick = () => randomPair(false);
   $('#btn-random-hard').onclick = () => randomPair(true);
   $('#card-start').onclick = () => S && S.settings.start && peek(S.settings.start, 'Start');
@@ -751,6 +757,7 @@
 
   function render(prevStatus) {
     document.body.classList.toggle('is-host', isHost());
+    document.body.classList.toggle('can-route', canRoute());
     if (S.status === 'lobby') renderLobby();
     else if (S.status === 'playing') renderGame();
     else renderResults();
@@ -772,7 +779,7 @@
     if (!title) {
       shownCards[which] = null;
       el.className = 'acard empty';
-      el.innerHTML = isHost() ? 'Unten suchen oder 🎲 würfeln' : 'Noch nicht gewählt';
+      el.innerHTML = canRoute() ? 'Unten suchen oder 🎲 würfeln' : 'Noch nicht gewählt';
       return;
     }
     const key = lang() + '|' + title;
@@ -807,6 +814,11 @@
     $('#time-row').hidden = st.mode !== 'clicks';
     renderCard('start', st.start);
     renderCard('target', st.target);
+    $('#set-openroute').checked = !!st.openRoute;
+    $('#route-open-hint').hidden = isHost() || !st.openRoute;
+    const by = (who) => (who && (st.openRoute || who !== (S.players.find((p) => p.id === S.hostId) || {}).name) ? ` <span class="by">· gewählt von ${esc(who)}</span>` : '');
+    $('#eyebrow-start').innerHTML = 'Start' + by(st.startBy);
+    $('#eyebrow-target').innerHTML = 'Ziel' + by(st.targetBy);
     $('#host-hint').textContent = isHost() ? '' : 'Nur der Host kann Einstellungen ändern';
     $('#btn-start').disabled = !(st.start && st.target);
     $('#wait-host').hidden = isHost();

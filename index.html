@@ -143,23 +143,29 @@
         </div>
 
         <div class="panel-head route-head"><h2>Route</h2>
-          <div class="host-only dice">
+          <div class="route-only dice">
             <button id="btn-random" class="btn btn-small">🎲 Zufällig</button>
             <button id="btn-random-hard" class="btn btn-small" title="Komplett zufällige Artikel – oft sehr schwer">🔥 Schwer</button>
           </div>
         </div>
+        <label class="switch host-only">
+          <input type="checkbox" id="set-openroute">
+          <span class="switch-ui" aria-hidden="true"></span>
+          <span class="switch-text"><b>Alle dürfen Start &amp; Ziel wählen</b><br><span class="muted small">Mitspieler können Artikel suchen und würfeln</span></span>
+        </label>
+        <p id="route-open-hint" class="route-hint" hidden>🔓 Der Host hat die Route freigegeben – du darfst Start und Ziel mit aussuchen.</p>
         <div class="route">
           <div class="route-slot">
-            <div class="eyebrow">Start</div>
+            <div class="eyebrow" id="eyebrow-start">Start</div>
             <div id="card-start" class="acard"></div>
-            <input id="in-start" class="host-only" placeholder="Startartikel suchen…" list="dl-start" spellcheck="false">
+            <input id="in-start" class="route-only" placeholder="Startartikel suchen…" list="dl-start" spellcheck="false">
             <datalist id="dl-start"></datalist>
           </div>
           <div class="route-arrow">→</div>
           <div class="route-slot">
-            <div class="eyebrow">Ziel</div>
+            <div class="eyebrow" id="eyebrow-target">Ziel</div>
             <div id="card-target" class="acard"></div>
-            <input id="in-target" class="host-only" placeholder="Zielartikel suchen…" list="dl-target" spellcheck="false">
+            <input id="in-target" class="route-only" placeholder="Zielartikel suchen…" list="dl-target" spellcheck="false">
             <datalist id="dl-target"></datalist>
           </div>
         </div>

@@ -10,6 +10,7 @@ Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
 - Artikel im **Original-Wikipedia-Design** (Vector 2022, echte Wikipedia-Styles) mit **Inhaltsverzeichnis** (PC: links, mitlaufend; Handy: Knopf neben der Überschrift)
 - Deutsche oder englische Wikipedia
 - Start/Ziel: selbst eingeben (mit Vorschlägen), zufällig aus bekannten Artikeln oder komplett zufällig
+- Der Host kann Start & Ziel **für alle freigeben** – dann dürfen alle Mitspieler Artikel suchen und würfeln
 - Live-Rangliste, Countdown, „Zurück“ (zählt als Klick), Aufgeben, Ergebnis mit dem Weg jedes Spielers
 - Neuladen der Seite (auch beim Host) mitten im Spiel ist kein Problem
 - Läuft am Handy und am PC, hell/dunkel umschaltbar, Artikel nur senkrecht scrollbar (kein Zoomen/Verschieben)

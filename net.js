@@ -68,7 +68,7 @@
   function createRoom(code, saved) {
     const r = {
       code, hostId: me.playerId, status: 'lobby', round: 0,
-      settings: { mode: 'speed', timeLimit: 10, lang: 'de', start: null, target: null },
+      settings: { mode: 'speed', timeLimit: 10, lang: 'de', start: null, target: null, openRoute: false, startBy: null, targetBy: null },
       players: new Map(), startedAt: null, endsAt: null, timer: null,
     };
     if (saved && saved.code === code) {
@@ -187,13 +187,20 @@
       case 'rename': p.name = cleanName(d); return broadcast();
 
       case 'update_settings': {
-        if (!isHost || room.status === 'playing') return;
+        if (room.status === 'playing') return;
         const s = room.settings;
-        if (['speed', 'clicks'].includes(d.mode)) s.mode = d.mode;
-        if ([3, 5, 10, 15, 20, 30].includes(Number(d.timeLimit))) s.timeLimit = Number(d.timeLimit);
-        if (['de', 'en'].includes(d.lang) && d.lang !== s.lang) { s.lang = d.lang; s.start = null; s.target = null; }
-        if ('start' in d) s.start = d.start ? String(d.start).slice(0, 256) : null;
-        if ('target' in d) s.target = d.target ? String(d.target).slice(0, 256) : null;
+        // Start & Ziel: Host – oder alle, wenn der Host die Route freigegeben hat
+        if (!isHost && !s.openRoute) return;
+        if (isHost) {
+          if (['speed', 'clicks'].includes(d.mode)) s.mode = d.mode;
+          if ([3, 5, 10, 15, 20, 30].includes(Number(d.timeLimit))) s.timeLimit = Number(d.timeLimit);
+          if ('openRoute' in d) s.openRoute = !!d.openRoute;
+          if (['de', 'en'].includes(d.lang) && d.lang !== s.lang) {
+            s.lang = d.lang; s.start = null; s.target = null; s.startBy = null; s.targetBy = null;
+          }
+        }
+        if ('start' in d) { s.start = d.start ? String(d.start).slice(0, 256) : null; s.startBy = s.start ? p.name : null; }
+        if ('target' in d) { s.target = d.target ? String(d.target).slice(0, 256) : null; s.targetBy = s.target ? p.name : null; }
         return broadcast();
       }
 
