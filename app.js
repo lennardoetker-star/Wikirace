@@ -197,14 +197,16 @@
 
   // ---------- Artikel-Rahmen im Original-Wikipedia-Design ----------
   const TEXT = {
-    de: { sub: 'Aus Wikipedia, der freien Enzyklopädie', art: 'Artikel', talk: 'Diskussion', read: 'Lesen', edit: 'Bearbeiten', hist: 'Versionsgeschichte',
+    de: { toc: 'Inhalt', top: '(Anfang)', hide: 'verbergen', tocBtn: 'Inhaltsverzeichnis', sub: 'Aus Wikipedia, der freien Enzyklopädie', art: 'Artikel', talk: 'Diskussion', read: 'Lesen', edit: 'Bearbeiten', hist: 'Versionsgeschichte',
       foot: 'Der Text ist unter der Lizenz <a data-allow href="https://creativecommons.org/licenses/by-sa/4.0/deed.de" target="_blank" rel="noopener">„Creative-Commons Namensnennung – Weitergabe unter gleichen Bedingungen“</a> verfügbar. Autoren siehe Versionsgeschichte des Artikels auf Wikipedia.' },
-    en: { sub: 'From Wikipedia, the free encyclopedia', art: 'Article', talk: 'Talk', read: 'Read', edit: 'Edit', hist: 'View history',
+    en: { toc: 'Contents', top: '(Top)', hide: 'hide', tocBtn: 'Table of contents', sub: 'From Wikipedia, the free encyclopedia', art: 'Article', talk: 'Talk', read: 'Read', edit: 'Edit', hist: 'View history',
       foot: 'Text is available under the <a data-allow href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">Creative Commons Attribution-ShareAlike License 4.0</a>. Authors: see the article history on Wikipedia.' },
   };
   const WIKI_MODULES = 'ext.cite.styles|ext.kartographer.style|ext.wikimediamessages.styles|mediawiki.page.gallery.styles|site.styles|skins.vector.styles|wikibase.client.init';
   const FRAME_CSS = `
-    html, body { background: var(--background-color-base, #fff); overflow-x: hidden; overscroll-behavior: none; max-width: 100%; -webkit-text-size-adjust: 100%; }
+    html, body { background: var(--background-color-base, #fff); overscroll-behavior: none; max-width: 100%; -webkit-text-size-adjust: 100%; }
+    html { overflow-x: hidden; overflow-y: auto; }
+    body { overflow: visible !important; }
     body { -webkit-tap-highlight-color: transparent; }
     a, img { -webkit-touch-callout: none; -webkit-user-drag: none; }
     html, body, body * { touch-action: pan-y; }
@@ -212,7 +214,7 @@
     .mw-parser-output table, .mw-parser-output img, .mw-parser-output figure, .mw-parser-output .thumbinner { max-width: 100% !important; }
     .mw-parser-output img { height: auto; }
     .mw-parser-output pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-    .mw-page-container { padding: 0 24px; min-width: 0; max-width: 1100px; margin: 0 auto; }
+    .mw-page-container { padding: 0 24px; min-width: 0; max-width: 1260px; margin: 0 auto; }
     .mw-page-container-inner { display: block; }
     .mw-content-container { max-width: 960px; margin: 0 auto; }
     .vector-page-titlebar { padding-top: 14px; }
@@ -241,6 +243,53 @@
     html.skin-theme-clientpref-night .mw-parser-output img { background: transparent; }
     .wr-foot { margin: 40px 0 28px; padding-top: 12px; border-top: 1px solid var(--border-color-subtle, #c8ccd1); font-size: .75rem; color: var(--color-subtle, #54595d); }
     .wr-scroll { overflow-x: auto; max-width: 100%; }
+    /* Inhaltsverzeichnis wie in Vector 2022 */
+    .wr-layout { display: block; }
+    .wr-layout > .mw-content-container { grid-area: auto !important; grid-column: auto !important; grid-row: auto !important; min-width: 0; }
+    .vector-page-titlebar { display: block !important; }
+    .mw-body { display: block !important; }
+    html.wr-has-toc.wr-toc-pinned .wr-layout { display: grid; grid-template-columns: 216px minmax(0, 1fr); column-gap: 32px; }
+    .wr-toc { display: none; font-size: .875rem; }
+    html.wr-has-toc.wr-toc-pinned .wr-toc {
+      display: block; position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto;
+      padding: 22px 6px 28px 0; scrollbar-width: thin; overscroll-behavior: contain;
+    }
+    html.wr-toc-open .wr-toc {
+      display: block; position: fixed; top: 0; left: 0; bottom: 0; width: min(320px, 86vw); z-index: 101;
+      background: var(--background-color-base, #fff); color: var(--color-base, #202122);
+      box-shadow: 0 0 28px rgba(0,0,0,.28); padding: 18px 16px 28px; overflow-y: auto; overscroll-behavior: contain;
+    }
+    .wr-backdrop { display: none; }
+    html.wr-toc-open .wr-backdrop { display: block; position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.35); }
+    .wr-toc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--border-color-subtle, #c8ccd1); }
+    .wr-toc-title { font-weight: 700; }
+    .wr-toc-close {
+      font: inherit; font-size: .8125rem; color: var(--color-base, #202122); background: var(--background-color-interactive-subtle, #f8f9fa);
+      border: 1px solid var(--border-color-base, #a2a9b1); border-radius: 2px; padding: 1px 8px; cursor: pointer;
+    }
+    .wr-toc-list, .wr-toc-list ul { list-style: none; margin: 0; padding: 0; }
+    .wr-toc-list li { margin: 0; }
+    .wr-toc-list ul { display: none; padding-left: 14px; }
+    .wr-toc-list li.expanded > ul { display: block; }
+    .wr-toc-row { display: flex; align-items: flex-start; }
+    .wr-toc-toggle {
+      flex: none; width: 18px; height: 26px; margin-left: -18px; padding: 0; border: 0; background: none; cursor: pointer;
+      color: var(--color-subtle, #54595d); font-size: 10px; line-height: 26px; transition: transform .15s;
+    }
+    .wr-toc-list li.expanded > .wr-toc-row .wr-toc-toggle { transform: rotate(90deg); }
+    .wr-toc-list { padding-left: 18px; }
+    .wr-toc-link { display: block; padding: 4px 0; line-height: 1.35; color: var(--color-progressive, #36c) !important; text-decoration: none !important; }
+    .wr-toc-link:hover { text-decoration: underline !important; }
+    .wr-toc-list li.active > .wr-toc-row .wr-toc-link { color: var(--color-base, #202122) !important; font-weight: 700; }
+    .wr-titlerow { display: flex; align-items: center; gap: 6px; width: 100%; }
+    .wr-titlerow .firstHeading { flex: 1; min-width: 0; text-align: left; margin: 0; }
+    .wr-toc-btn {
+      display: none; flex: none; width: 34px; height: 34px; align-items: center; justify-content: center; padding: 0; cursor: pointer;
+      border: 1px solid transparent; border-radius: 2px; background: none; color: var(--color-base, #202122);
+    }
+    .wr-toc-btn:hover { background: var(--background-color-interactive-subtle, #eaecf0); }
+    .wr-toc-btn svg { width: 20px; height: 20px; fill: currentColor; }
+    html.wr-has-toc:not(.wr-toc-pinned) .wr-toc-btn { display: inline-flex; }
     @media (max-width: 720px) {
       .mw-page-container { padding: 0 14px; }
       .wr-toolbar span.off { display: none; }
@@ -269,16 +318,24 @@
 <base href="https://${l}.wikipedia.org/wiki/">
 <link rel="stylesheet" href="${css}"><style>${FRAME_CSS}</style></head>
 <body class="skin-vector skin-vector-search-vue mediawiki ltr sitedir-ltr mw-hide-empty-elt ns-0 ns-subject skin-vector-2022 action-view">
-<div class="mw-page-container"><div class="mw-page-container-inner"><div class="mw-content-container">
+<div class="mw-page-container"><div class="mw-page-container-inner"><div class="wr-layout">
+<div class="wr-backdrop" data-toc-close></div>
+<nav id="wr-toc" class="wr-toc" aria-label="${t.toc}">
+  <div class="wr-toc-head"><span class="wr-toc-title">${t.toc}</span><button type="button" class="wr-toc-close" data-toc-close>${t.hide}</button></div>
+  <ul id="wr-toc-list" class="wr-toc-list"></ul>
+</nav>
+<div class="mw-content-container">
 <main id="content" class="mw-body">
-  <header class="mw-body-header vector-page-titlebar"><h1 id="firstHeading" class="firstHeading mw-first-heading"></h1></header>
+  <header class="mw-body-header vector-page-titlebar"><div class="wr-titlerow">
+    <button type="button" class="wr-toc-btn" data-toc-open title="${t.tocBtn}" aria-label="${t.tocBtn}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3h3v2H1zm5 0h13v2H6zM1 9h3v2H1zm5 0h13v2H6zm-5 6h3v2H1zm5 0h13v2H6z"/></svg></button>
+    <h1 id="firstHeading" class="firstHeading mw-first-heading"></h1></div></header>
   <div class="wr-toolbar"><div><span class="sel">${t.art}</span><span class="off">${t.talk}</span></div><div><span class="sel">${t.read}</span><span class="off">${t.edit}</span><span class="off">${t.hist}</span></div></div>
   <div id="bodyContent" class="vector-body">
     <div id="siteSub" class="noprint">${t.sub}</div>
     <div id="mw-content-text" class="mw-body-content"></div>
   </div>
   <footer class="wr-foot">${t.foot}</footer>
-</main></div></div></div></body></html>`;
+</main></div></div></div></div></body></html>`;
   }
 
   function ensureFrame(l) {
@@ -290,6 +347,8 @@
         doc.addEventListener('click', onFrameClick, true);
         doc.addEventListener('auxclick', (e) => e.preventDefault(), true);
         noZoom(doc);
+        frame.contentWindow.addEventListener('scroll', () => requestAnimationFrame(updateTocActive), { passive: true });
+        frame.contentWindow.addEventListener('resize', () => layoutToc(doc));
         resolve(doc);
       };
       frame.srcdoc = frameShell(l);
@@ -317,7 +376,131 @@
     const h1 = doc.getElementById('firstHeading');
     h1.innerHTML = art.displaytitle && !/<(script|a)\b/i.test(art.displaytitle) ? art.displaytitle : esc(art.title);
     doc.title = art.title;
-    frame.contentWindow.scrollTo(0, 0);
+    buildToc(doc);
+    doc.documentElement.classList.remove('wr-toc-open');
+    doc.scrollingElement.scrollTop = 0;
+    doc.body.scrollTop = 0;
+  }
+
+  // ---------- Inhaltsverzeichnis ----------
+  let tocHeads = [];
+  const tocHidden = () => store.get('wr_toc_hidden') === '1';
+
+  function layoutToc(doc) {
+    const pinned = tocHeads.length > 0 && !tocHidden() && doc.defaultView.innerWidth >= 1000;
+    doc.documentElement.classList.toggle('wr-toc-pinned', pinned);
+    if (pinned) doc.documentElement.classList.remove('wr-toc-open');
+  }
+
+  function buildToc(doc) {
+    const t = TEXT[lang()] || TEXT.de;
+    const content = doc.getElementById('mw-content-text');
+    const heads = [...content.querySelectorAll('h2, h3')].filter((h) => !h.closest('table, .navbox, .infobox, .toc, #toc'));
+    tocHeads = [];
+    const list = doc.getElementById('wr-toc-list');
+    list.innerHTML = '';
+    const mkItem = (id, text, cls) => {
+      const li = doc.createElement('li');
+      li.className = cls;
+      li.innerHTML = `<div class="wr-toc-row"><a class="wr-toc-link" href="#${encodeURIComponent(id)}" data-toc="${esc(id)}"></a></div>`;
+      li.querySelector('a').textContent = text;
+      return li;
+    };
+    list.appendChild(mkItem('', t.top, 'wr-toc-top active'));
+    let lastH2 = null;
+    heads.forEach((h, i) => {
+      const anchor = h.id ? h : h.querySelector('[id]');
+      let id = anchor ? anchor.id : '';
+      if (!id) { id = 'wr-sec-' + i; h.id = id; }
+      const text = h.textContent.replace(/\s+/g, ' ').trim();
+      if (!text) return;
+      const level = h.tagName === 'H2' ? 2 : 3;
+      const li = mkItem(id, text, 'lvl' + level);
+      if (level === 2 || !lastH2) {
+        list.appendChild(li);
+        if (level === 2) lastH2 = li;
+      } else {
+        let ul = lastH2.querySelector(':scope > ul');
+        if (!ul) {
+          ul = doc.createElement('ul');
+          lastH2.appendChild(ul);
+          const btn = doc.createElement('button');
+          btn.type = 'button'; btn.className = 'wr-toc-toggle'; btn.dataset.tocToggle = ''; btn.textContent = '▶';
+          btn.setAttribute('aria-label', 'Unterabschnitte');
+          lastH2.querySelector('.wr-toc-row').prepend(btn);
+        }
+        ul.appendChild(li);
+      }
+      tocHeads.push({ id, el: h, li });
+    });
+    doc.documentElement.classList.toggle('wr-has-toc', tocHeads.length > 0);
+    layoutToc(doc);
+    updateTocActive();
+  }
+
+  function updateTocActive() {
+    const doc = frame.contentDocument;
+    if (!doc || !tocHeads.length) return;
+    let cur = null;
+    const line = 40; // Abschnitt gilt als aktiv, sobald seine Überschrift oben angekommen ist
+    for (const h of tocHeads) {
+      if (h.el.getBoundingClientRect().top <= line) cur = h; else break;
+    }
+    const list = doc.getElementById('wr-toc-list');
+    list.querySelectorAll('li.active').forEach((li) => li.classList.remove('active'));
+    const li = cur ? cur.li : list.querySelector('.wr-toc-top');
+    li.classList.add('active');
+    // Abschnitt mit Unterpunkten aufklappen
+    const parent = li.classList.contains('lvl3') ? li.parentElement.closest('li') : li;
+    if (parent && parent.querySelector(':scope > ul') && !parent.dataset.userToggled) {
+      list.querySelectorAll('li.expanded').forEach((x) => { if (x !== parent && !x.dataset.userToggled) x.classList.remove('expanded'); });
+      parent.classList.add('expanded');
+    }
+  }
+
+  function tocClick(e) {
+    const doc = frame.contentDocument;
+    const html = doc.documentElement;
+    const target = e.target;
+    if (target.closest('[data-toc-open]')) {
+      if (doc.defaultView.innerWidth >= 1000 && tocHidden()) { store.set('wr_toc_hidden', null); layoutToc(doc); }
+      else html.classList.add('wr-toc-open');
+      return true;
+    }
+    if (target.closest('[data-toc-close]')) {
+      if (html.classList.contains('wr-toc-open')) html.classList.remove('wr-toc-open');
+      else { store.set('wr_toc_hidden', '1'); layoutToc(doc); }
+      return true;
+    }
+    const tg = target.closest('[data-toc-toggle]');
+    if (tg) {
+      const li = tg.closest('li');
+      li.classList.toggle('expanded');
+      li.dataset.userToggled = '1';
+      return true;
+    }
+    const link = target.closest('[data-toc]');
+    if (link) {
+      const id = link.dataset.toc;
+      if (!id) { doc.scrollingElement.scrollTop = 0; updateTocActive(); }
+      else {
+        const el = doc.getElementById(id);
+        if (el) {
+          // Direkt hinspringen; falls darüber Bilder nachladen und den Text verschieben, nachkorrigieren
+          const se = doc.scrollingElement;
+          const jump = () => {
+            const off = el.getBoundingClientRect().top - 10;
+            if (Math.abs(off) > 4) se.scrollTop = Math.max(0, se.scrollTop + off);
+            updateTocActive();
+          };
+          jump();
+          [150, 450, 900, 1600].forEach((ms) => setTimeout(jump, ms));
+        }
+      }
+      html.classList.remove('wr-toc-open');
+      return true;
+    }
+    return false;
   }
 
   async function loadArticle(title) {
@@ -332,6 +515,11 @@
   }
 
   function onFrameClick(e) {
+    if (e.target.closest('.wr-toc, .wr-toc-btn, .wr-backdrop')) {
+      e.preventDefault();
+      tocClick(e);
+      return;
+    }
     const a = e.target.closest('a');
     if (!a) return;
     if (a.hasAttribute('data-allow')) return;            // Lizenz-Link
