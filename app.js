@@ -47,11 +47,14 @@
   const show = (view) => { for (const v of $$('.view')) v.hidden = v.id !== `view-${view}`; };
 
   const COLORS = ['#3366cc', '#14866d', '#d73333', '#ac6600', '#6b4ba1', '#0e7490', '#b32424', '#447ff5', '#00af89', '#c2185b'];
-  function avatar(p) {
+  function colorOf(p) {
     let h = 0;
     for (const c of (p.fcode || p.id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return COLORS[h % COLORS.length];
+  }
+  function avatar(p) {
     const initial = (p.name.trim()[0] || '?').toUpperCase();
-    return `<span class="avatar" style="background:${COLORS[h % COLORS.length]}">${esc(initial)}</span>`;
+    return `<span class="avatar" style="background:${colorOf(p)}">${esc(initial)}</span>`;
   }
 
   // ---------- Wikipedia ----------
@@ -271,6 +274,23 @@
     html.skin-theme-clientpref-night .mw-parser-output img { background: transparent; }
     .wr-foot { margin: 40px 0 28px; padding-top: 12px; border-top: 1px solid var(--border-color-subtle, #c8ccd1); font-size: .75rem; color: var(--color-subtle, #54595d); }
     .wr-scroll { overflow-x: auto; max-width: 100%; }
+    /* Live-Anzeige der Mitspieler */
+    #mw-content-text { position: relative; }
+    #wr-presence { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 5; pointer-events: none; }
+    .wr-mark { position: absolute; left: -14px; transition: top .45s ease, opacity .3s; }
+    .wr-mark .bar { position: absolute; left: 0; top: 0; width: 4px; height: 26px; border-radius: 2px; background: var(--c); box-shadow: 0 0 0 2px var(--background-color-base, #fff); }
+    .wr-mark .tag {
+      position: absolute; left: 0; top: -19px; white-space: nowrap; color: #fff; background: var(--c);
+      font: 700 11px/1 -apple-system, 'Segoe UI', Roboto, sans-serif; padding: 3px 7px; border-radius: 4px 4px 4px 0;
+      box-shadow: 0 1px 4px rgba(0,0,0,.25);
+    }
+    .wr-here { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 12px; color: var(--color-subtle, #54595d); }
+    .wr-here:empty { display: none; }
+    .wr-here .p { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 3px; border-radius: 99px; background: var(--background-color-interactive-subtle, #f8f9fa); border: 1px solid var(--border-color-subtle, #c8ccd1); color: var(--color-base, #202122); font-weight: 600; }
+    .wr-here .p.jump { cursor: pointer; }
+    .wr-here .p.jump:hover { border-color: var(--c); }
+    .wr-here .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--c); color: #fff; font-size: 10px; display: grid; place-items: center; }
+    @media (max-width: 720px) { .wr-mark { left: -11px; } }
     /* Inhaltsverzeichnis wie in Vector 2022 */
     .wr-layout { display: block; }
     .wr-layout > .mw-content-container { grid-area: auto !important; grid-column: auto !important; grid-row: auto !important; min-width: 0; }
@@ -360,6 +380,7 @@
   <div class="wr-toolbar"><div><span class="sel">${t.art}</span><span class="off">${t.talk}</span></div><div><span class="sel">${t.read}</span><span class="off">${t.edit}</span><span class="off">${t.hist}</span></div></div>
   <div id="bodyContent" class="vector-body">
     <div id="siteSub" class="noprint">${t.sub}</div>
+    <div id="wr-here" class="wr-here"></div>
     <div id="mw-content-text" class="mw-body-content"></div>
   </div>
   <footer class="wr-foot">${t.foot}</footer>
@@ -375,7 +396,8 @@
         doc.addEventListener('click', onFrameClick, true);
         doc.addEventListener('auxclick', (e) => e.preventDefault(), true);
         noZoom(doc);
-        frame.contentWindow.addEventListener('scroll', () => requestAnimationFrame(updateTocActive), { passive: true });
+        frame.contentWindow.addEventListener('scroll', () => { requestAnimationFrame(updateTocActive); sendPos(); }, { passive: true });
+        frame.contentWindow.addEventListener('resize', () => renderPresence());
         frame.contentWindow.addEventListener('resize', () => layoutToc(doc));
         resolve(doc);
       };
@@ -405,9 +427,106 @@
     h1.innerHTML = art.displaytitle && !/<(script|a)\b/i.test(art.displaytitle) ? art.displaytitle : esc(art.title);
     doc.title = art.title;
     buildToc(doc);
+    buildBlocks(doc);
+    others.clear();
+    renderPresence();
     doc.documentElement.classList.remove('wr-toc-open');
     doc.scrollingElement.scrollTop = 0;
     doc.body.scrollTop = 0;
+  }
+
+  // ---------- Live: wo lesen die anderen gerade? ----------
+  // Position = Nummer des Textblocks (Absatz, Überschrift, Liste …) + Anteil darin.
+  // Bei gleichem Artikel in gleicher Sprache ist die Blockreihenfolge überall gleich – auch bei anderer Bildschirmbreite.
+  let blocks = [];
+  const others = new Map();   // id -> { name, fcode, lang, title, block, frac, t }
+  const liveOn = () => S && S.status === 'playing' && S.settings.live;
+
+  function buildBlocks(doc) {
+    const c = doc.getElementById('mw-content-text');
+    blocks = [...c.querySelectorAll('p, h2, h3, h4, li, figure, table, dl, blockquote, pre')]
+      .filter((el) => !el.parentElement.closest('table, li, figure, dl, blockquote, .navbox'));
+    let layer = doc.getElementById('wr-presence');
+    if (!layer) { layer = doc.createElement('div'); layer.id = 'wr-presence'; }
+    c.prepend(layer);
+  }
+
+  function myPos() {
+    const win = frame.contentWindow;
+    if (!win || !blocks.length) return null;
+    const line = win.innerHeight * 0.33;
+    let i = 0;
+    for (let k = 0; k < blocks.length; k++) {
+      const r = blocks[k].getBoundingClientRect();
+      if (r.height === 0) continue;
+      if (r.top <= line) i = k; else break;
+    }
+    const r = blocks[i].getBoundingClientRect();
+    return { block: i, frac: r.height ? Math.min(1, Math.max(0, (line - r.top) / r.height)) : 0 };
+  }
+
+  let lastPosSent = 0, posTimer = null;
+  function sendPos(force) {
+    if (!liveOn()) return;
+    const now = Date.now();
+    if (!force && now - lastPosSent < 400) {
+      clearTimeout(posTimer);
+      posTimer = setTimeout(() => sendPos(true), 420);
+      return;
+    }
+    const pos = myPos();
+    if (!pos) return;
+    lastPosSent = now;
+    socket.emit('pos', pos);
+  }
+
+  function renderPresence() {
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    const layer = doc.getElementById('wr-presence');
+    const here = doc.getElementById('wr-here');
+    if (!layer || !here) return;
+    const now = Date.now();
+    for (const [id, o] of others) if (now - o.t > 15000) others.delete(id);   // kein Lebenszeichen mehr
+    const myLang = lang();
+    const list = liveOn() ? [...others.entries()] : [];
+    // Leiste oben: wer ist auch hier?
+    here.innerHTML = list.length ? '<span>Auch hier:</span>' + list.map(([id, o]) => {
+      const c = colorOf({ id, fcode: o.fcode });
+      const other = o.lang && o.lang !== myLang ? ` (${o.lang.toUpperCase()})` : '';
+      const jump = o.lang === myLang && norm(o.title) === norm(currentTitle) && o.block != null;
+      return `<span class="p${jump ? ' jump' : ''}" ${jump ? `data-jump="${esc(id)}" title="Zu ${esc(o.name)} springen"` : ''} style="--c:${c}"><span class="dot">${esc((o.name[0] || '?').toUpperCase())}</span>${esc(o.name)}${other}</span>`;
+    }).join('') : '';
+    // Markierungen am Textrand (nur gleiche Sprache, gleicher Titel)
+    const lr = layer.getBoundingClientRect();
+    const marks = [];
+    for (const [id, o] of list) {
+      if (o.lang !== myLang || norm(o.title) !== norm(currentTitle) || o.block == null || !blocks[o.block]) continue;
+      const r = blocks[o.block].getBoundingClientRect();
+      marks.push({ id, o, top: r.top - lr.top + o.frac * r.height });
+    }
+    marks.sort((a, b) => a.top - b.top);
+    let prev = -1e9, shift = 0;
+    const keep = new Set();
+    for (const m of marks) {
+      shift = m.top - prev < 24 ? shift + 1 : 0;   // dicht beieinander: Schilder nebeneinander statt übereinander
+      prev = m.top;
+      let el = layer.querySelector(`[data-id="${CSS.escape(m.id)}"]`);
+      if (!el) {
+        el = doc.createElement('div');
+        el.className = 'wr-mark'; el.dataset.id = m.id;
+        el.innerHTML = '<span class="bar"></span><span class="tag"></span>';
+        layer.appendChild(el);
+      }
+      el.style.setProperty('--c', colorOf({ id: m.id, fcode: m.o.fcode }));
+      el.querySelector('.tag').textContent = m.o.name;
+      el.style.top = `${Math.round(m.top)}px`;
+      el.querySelector('.tag').style.marginLeft = `${shift * 4}px`;
+      el.style.zIndex = String(10 + shift);
+      el.querySelector('.tag').style.transform = `translateX(${shift * 100}%)`;
+      keep.add(m.id);
+    }
+    for (const el of [...layer.children]) if (!keep.has(el.dataset.id)) el.remove();
   }
 
   // ---------- Inhaltsverzeichnis ----------
@@ -543,6 +662,16 @@
   }
 
   function onFrameClick(e) {
+    const j = e.target.closest('[data-jump]');
+    if (j) {
+      e.preventDefault();
+      const o = others.get(j.dataset.jump), doc = frame.contentDocument;
+      if (o && blocks[o.block]) {
+        const r = blocks[o.block].getBoundingClientRect();
+        doc.scrollingElement.scrollTop += r.top + o.frac * r.height - frame.contentWindow.innerHeight * 0.33;
+      }
+      return;
+    }
     if (e.target.closest('.wr-toc, .wr-toc-btn, .wr-backdrop')) {
       e.preventDefault();
       tocClick(e);
@@ -579,6 +708,7 @@
       if (!isBack) stack.push(art.title);
       socket.emit('navigate', { title: art.title, q: art.q, round });
       renderTrail();
+      setTimeout(() => sendPos(true), 300);
     } catch (e) {
       toast('Artikel konnte nicht geladen werden: ' + e.message);
     } finally {
@@ -619,6 +749,21 @@
   // ---------- Netzwerk ----------
   const socket = window.Net;
   const F = window.Friends;
+
+  // Live-Anzeige: Positionen der anderen empfangen
+  socket.on('presence', (d) => {
+    if (!d || !d.id || d.id === playerId) return;
+    if (d.gone) others.delete(d.id);
+    else others.set(d.id, { ...d, t: Date.now() });
+    renderPresence();
+  });
+  // Regelmäßig: Lebenszeichen senden, alte Markierungen entfernen, nachladende Bilder berücksichtigen
+  setInterval(() => {
+    if (!liveOn()) { if (others.size) { others.clear(); renderPresence(); } return; }
+    sendPos(true);
+    renderPresence();
+  }, 4000);
+
 
   socket.on('state', (st) => {
     offset = st.serverNow - Date.now();
@@ -784,6 +929,11 @@
     } catch { toast('Wikipedia nicht erreichbar.'); }
     btns.forEach((b) => (b.disabled = false));
   }
+  $('#set-live').onchange = (e) => {
+    if (!isHost()) return;
+    socket.emit('update_settings', { live: e.target.checked });
+    toast(e.target.checked ? 'Live-Anzeige an – im selben Artikel seht ihr euch' : 'Live-Anzeige aus');
+  };
   $('#set-openroute').onchange = (e) => {
     if (!isHost()) return;
     socket.emit('update_settings', { openRoute: e.target.checked });
@@ -899,6 +1049,8 @@
     renderCard('start', st.start);
     renderCard('target', st.target);
     $('#set-openroute').checked = !!st.openRoute;
+    $('#set-live').checked = !!st.live;
+    $('#live-hint').hidden = isHost() || !st.live;
     $('#route-open-hint').hidden = isHost() || !st.openRoute;
     const by = (who) => (who && (st.openRoute || who !== (S.players.find((p) => p.id === S.hostId) || {}).name) ? ` <span class="by">· gewählt von ${esc(who)}</span>` : '');
     $('#eyebrow-start').innerHTML = 'Start' + by(st.startBy);
@@ -931,7 +1083,8 @@
       loadedRound = S.round;
       stack = S.me.path && S.me.path.length ? [...S.me.path] : [T(st.start)];
       currentTitle = S.me.current || T(st.start);
-      loadArticle(currentTitle).catch((e) => toast('Startartikel konnte nicht geladen werden: ' + e.message));
+      others.clear();
+      loadArticle(currentTitle).then(() => setTimeout(() => sendPos(true), 300)).catch((e) => toast('Startartikel konnte nicht geladen werden: ' + e.message));
       renderTrail();
     }
 

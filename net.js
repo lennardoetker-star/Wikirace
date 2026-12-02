@@ -73,6 +73,15 @@
     return LANGS.find(ok) || null;
   }
 
+  // ---------- Live-Anzeige: wer liest gerade im selben Artikel? ----------
+  function sameArticle(a, b) {
+    if (a === b || !a.current || !b.current || !a.connected || !b.connected) return false;
+    if (a.q && b.q) return a.q === b.q;
+    return a.plang === b.plang && norm(a.current) === norm(b.current);
+  }
+  const presence = (p) => ({ id: p.id, name: p.name, fcode: p.fcode || null, lang: p.plang, title: p.current, block: p.pos ? p.pos.block : null, frac: p.pos ? p.pos.frac : 0 });
+  const liveOn = () => room && room.status === 'playing' && room.settings.live;
+
   const cleanFcode = (c) => { c = String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return c.length === 6 ? c : null; };
 
   function newPlayer(id, name) {
@@ -85,7 +94,7 @@
   function createRoom(code, saved) {
     const r = {
       code, hostId: me.playerId, status: 'lobby', round: 0,
-      settings: { mode: 'speed', timeLimit: 10, start: null, target: null, openRoute: false, startBy: null, targetBy: null },
+      settings: { mode: 'speed', timeLimit: 10, start: null, target: null, openRoute: false, startBy: null, targetBy: null, live: false },
       players: new Map(), startedAt: null, endsAt: null, timer: null,
     };
     if (saved && saved.code === code) {
@@ -217,6 +226,7 @@
           if (['speed', 'clicks'].includes(d.mode)) s.mode = d.mode;
           if ([3, 5, 10, 15, 20, 30].includes(Number(d.timeLimit))) s.timeLimit = Number(d.timeLimit);
           if ('openRoute' in d) s.openRoute = !!d.openRoute;
+          if ('live' in d) s.live = !!d.live;
         }
         if ('start' in d) { s.start = cleanRoute(d.start); s.startBy = s.start ? p.name : null; }
         if ('target' in d) { s.target = cleanRoute(d.target); s.targetBy = s.target ? p.name : null; }
@@ -235,7 +245,7 @@
           if (!x.connected) { room.players.delete(id); continue; }
           x.plang = playLang(x);
           const first = start[x.plang];
-          Object.assign(x, { clicks: 0, path: [first], current: first, finished: false, gaveUp: false, time: null });
+          Object.assign(x, { clicks: 0, path: [first], current: first, q: start.q || null, pos: null, finished: false, gaveUp: false, time: null });
         }
         room.round += 1;
         room.status = 'playing';
@@ -253,9 +263,17 @@
         const title = String(d.title || '').slice(0, 256);
         if (!title || norm(title) === norm(p.current)) return;
         const q = /^Q\d+$/.test(String(d.q || '')) ? String(d.q) : null;
+        const before = liveOn() ? [...room.players.values()].filter((x) => sameArticle(x, p)) : [];
         p.clicks += 1;
         p.path.push(title);
         p.current = title;
+        p.q = q;
+        p.pos = null;
+        if (liveOn()) {
+          // Wer im alten Artikel war, sieht mich dort nicht mehr – und ich sehe, wer im neuen schon liest
+          for (const x of before) if (!sameArticle(x, p)) send(x, 'presence', { id: p.id, gone: true });
+          for (const x of room.players.values()) if (sameArticle(x, p)) send(p, 'presence', presence(x));
+        }
         const target = room.settings.target;
         // Ziel erreicht: gleicher Wikidata-Eintrag (sprachübergreifend) oder gleicher Titel in der eigenen Sprache
         if ((q && target.q && q === target.q) || norm(title) === norm(target[p.plang])) {
@@ -266,6 +284,16 @@
         }
         broadcast();
         return checkRoundEnd();
+      }
+
+      case 'pos': {
+        // Leseposition: wird nur an Spieler im selben Artikel weitergegeben, nicht gespeichert oder an alle verteilt
+        if (!liveOn()) return;
+        const block = Number.isInteger(d.block) && d.block >= 0 && d.block < 100000 ? d.block : null;
+        const frac = Math.min(1, Math.max(0, Number(d.frac) || 0));
+        p.pos = { block, frac };
+        for (const x of room.players.values()) if (sameArticle(x, p)) send(x, 'presence', presence(p));
+        return;
       }
 
       case 'give_up':
@@ -307,6 +335,7 @@
     const p = room && room.players.get(pid);
     if (!p || p.local || (c && p.conn !== c)) return;
     if (!p.connected) return;
+    if (liveOn()) for (const x of room.players.values()) if (sameArticle(x, p)) send(x, 'presence', { id: p.id, gone: true });
     p.connected = false;
     p.conn = null;
     broadcast();

@@ -206,6 +206,7 @@ body:not(.can-route) .route-only { display: none !important; }
 .switch input:checked + .switch-ui::after { transform: translateX(18px); }
 .switch input:focus-visible + .switch-ui { outline: 2px solid var(--blue); outline-offset: 2px; }
 .switch-text { line-height: 1.35; }
+.live-switch, #live-hint { margin-top: 16px; margin-bottom: 0; }
 .route-hint { margin: -4px 0 16px; padding: 10px 12px; border-radius: var(--r); background: var(--blue-soft); color: var(--text); font-size: .9rem; }
 .route-hint.warn { background: color-mix(in srgb, var(--gold) 18%, var(--surface)); }
 .wlang-note { flex-basis: 100%; padding-left: 100px; margin-top: -6px; }

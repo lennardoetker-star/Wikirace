@@ -11,6 +11,7 @@ Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
 - Jeder wählt **seine eigene Wikipedia** (Deutsch/Englisch) – Start und Ziel werden automatisch übersetzt, das Ankommen wird sprachübergreifend erkannt (Wikidata)
 - Start/Ziel: selbst eingeben (mit Vorschlägen), zufällig aus bekannten Artikeln oder komplett zufällig
 - Der Host kann Start & Ziel **für alle freigeben** – dann dürfen alle Mitspieler Artikel suchen und würfeln
+- **Live-Anzeige** (vom Host einschaltbar): Im selben Artikel sieht man mit Namensschild, wo die anderen gerade lesen
 - Live-Rangliste, Countdown, „Zurück“ (zählt als Klick), Aufgeben, Ergebnis mit dem Weg jedes Spielers
 - Neuladen der Seite (auch beim Host) mitten im Spiel ist kein Problem
 - Läuft am Handy und am PC, hell/dunkel umschaltbar, Artikel nur senkrecht scrollbar (kein Zoomen/Verschieben)
