@@ -94,16 +94,18 @@
   function createRoom(code, saved) {
     const r = {
       code, hostId: me.playerId, status: 'lobby', round: 0,
-      settings: { mode: 'speed', timeLimit: 10, start: null, target: null, openRoute: false, startBy: null, targetBy: null, live: false, cat: 'mix' },
+      settings: { mode: 'speed', timeLimit: 10, start: null, target: null, openRoute: false, startBy: null, targetBy: null, live: false, cats: ['music', 'film', 'companies', 'stars', 'places', 'politics', 'general'] },
       wins: {},        // Siegzähler: id -> { name, fcode, wins }
+      blocked: [],     // gesperrte Artikel: werden nie wieder vorgeschlagen
       used: [],        // schon gespielte Artikel (Wikidata-ID oder "de:Titel"), damit der Zufall nichts wiederholt
       lastWinner: null,
       players: new Map(), startedAt: null, endsAt: null, timer: null,
     };
     if (saved && saved.code === code) {
       Object.assign(r, { status: saved.status, round: saved.round, settings: saved.settings, startedAt: saved.startedAt, endsAt: saved.endsAt,
-        wins: saved.wins || {}, used: saved.used || [], lastWinner: saved.lastWinner || null });
-      if (!r.settings.cat) r.settings.cat = 'mix';
+        wins: saved.wins || {}, used: saved.used || [], blocked: saved.blocked || [], lastWinner: saved.lastWinner || null });
+      if (!Array.isArray(r.settings.cats)) r.settings.cats = ['music', 'film', 'companies', 'stars', 'places', 'politics', 'general'];
+      delete r.settings.cat;
       // Gespeicherte Lobby aus einer älteren Version (Start/Ziel als reiner Text)
       if (typeof r.settings.start === 'string') r.settings.start = null;
       if (typeof r.settings.target === 'string') r.settings.target = null;
@@ -135,7 +137,7 @@
       code: room.code, hostId: room.hostId, status: room.status, settings: room.settings,
       startedAt: room.startedAt, endsAt: room.endsAt, serverNow: Date.now(), round: room.round,
       ranking: room.status === 'results' ? ranking() : null,
-      wins: room.wins, used: room.used, lastWinner: room.lastWinner,
+      wins: room.wins, used: room.used, blocked: room.blocked, lastWinner: room.lastWinner,
       players: [...room.players.values()].map((p) => ({
         id: p.id, name: p.name, fcode: p.fcode || null, wlang: p.wlang, plang: p.plang, connected: p.connected,
         clicks: p.clicks, finished: p.finished, gaveUp: p.gaveUp, time: p.time,
@@ -148,7 +150,7 @@
   function save() {
     store.set(HOST_SAVE_KEY, {
       code: room.code, status: room.status, round: room.round, settings: room.settings,
-      startedAt: room.startedAt, endsAt: room.endsAt, wins: room.wins, used: room.used, lastWinner: room.lastWinner,
+      startedAt: room.startedAt, endsAt: room.endsAt, wins: room.wins, used: room.used, blocked: room.blocked, lastWinner: room.lastWinner,
       players: [...room.players.values()].map(({ conn, local, connected, lastSeen, ...rest }) => rest),
     });
   }
@@ -243,7 +245,10 @@
           if ('openRoute' in d) s.openRoute = !!d.openRoute;
           if ('live' in d) s.live = !!d.live;
         }
-        if (['mix', 'music', 'film', 'companies', 'stars', 'general'].includes(d.cat)) s.cat = d.cat;
+        if (Array.isArray(d.cats)) {
+          const c = [...new Set(d.cats.filter((x) => ['music', 'film', 'companies', 'stars', 'places', 'politics', 'general'].includes(x)))];
+          if (c.length) s.cats = c;
+        }
         if ('start' in d) { s.start = cleanRoute(d.start); s.startBy = s.start ? p.name : null; }
         if ('target' in d) { s.target = cleanRoute(d.target); s.targetBy = s.target ? p.name : null; }
         return broadcast();
@@ -328,6 +333,20 @@
       case 'reset_wins':
         if (!isHost) return;
         room.wins = {}; room.lastWinner = null;
+        return broadcast();
+
+      case 'block': {
+        // Artikel sperren (wer Start/Ziel wählen darf)
+        if (!isHost && !room.settings.openRoute) return;
+        const keys = (Array.isArray(d) ? d : []).map((k) => String(k).slice(0, 260)).filter((k) => /^(Q\d+|(de|en):.+)$/.test(k));
+        for (const k of keys) if (!room.blocked.includes(k)) room.blocked.push(k);
+        if (room.blocked.length > 1000) room.blocked.splice(0, room.blocked.length - 1000);
+        return broadcast();
+      }
+
+      case 'reset_blocked':
+        if (!isHost) return;
+        room.blocked = [];
         return broadcast();
 
       case 'reset_used':

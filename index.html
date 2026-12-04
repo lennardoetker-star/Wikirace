@@ -163,13 +163,16 @@
         <div class="sub-row cat-row route-only">
           <span class="field-label inline">Thema</span>
           <div class="chips" id="set-cat">
-            <button class="chip" data-v="mix">🎲 Mix</button>
+            <button class="chip" data-v="all">✨ Alle</button>
             <button class="chip" data-v="music">🎵 Musik</button>
             <button class="chip" data-v="film">🎬 Film &amp; Serie</button>
             <button class="chip" data-v="companies">🏢 Firmen</button>
             <button class="chip" data-v="stars">⭐ Stars</button>
+            <button class="chip" data-v="places">🗺️ Städte &amp; Länder</button>
+            <button class="chip" data-v="politics">🏛️ Politiker</button>
             <button class="chip" data-v="general">🌍 Allgemein</button>
           </div>
+          <span class="muted small cat-note">Mehrere gleichzeitig wählbar</span>
           <span id="used-info" class="muted small used-info"></span>
         </div>
         <label class="switch host-only">
@@ -182,18 +185,32 @@
         <div class="route">
           <div class="route-slot">
             <div class="eyebrow" id="eyebrow-start">Start</div>
-            <div id="card-start" class="acard"></div>
+            <div class="acard-wrap">
+              <div id="card-start" class="acard"></div>
+              <div class="acard-tools route-only" data-slot="start" hidden>
+                <button class="tool" data-reroll="start" title="Nur den Start neu würfeln">🎲</button>
+                <button class="tool" data-block="start" title="Diesen Artikel sperren – wird nie wieder vorgeschlagen">🚫</button>
+              </div>
+            </div>
             <input id="in-start" class="route-only" placeholder="Startartikel suchen…" list="dl-start" spellcheck="false">
             <datalist id="dl-start"></datalist>
           </div>
           <div class="route-arrow">→</div>
           <div class="route-slot">
             <div class="eyebrow" id="eyebrow-target">Ziel</div>
-            <div id="card-target" class="acard"></div>
+            <div class="acard-wrap">
+              <div id="card-target" class="acard"></div>
+              <div class="acard-tools route-only" data-slot="target" hidden>
+                <button class="tool" data-reroll="target" title="Nur das Ziel neu würfeln">🎲</button>
+                <button class="tool" data-block="target" title="Diesen Artikel sperren – wird nie wieder vorgeschlagen">🚫</button>
+              </div>
+            </div>
             <input id="in-target" class="route-only" placeholder="Zielartikel suchen…" list="dl-target" spellcheck="false">
             <datalist id="dl-target"></datalist>
           </div>
         </div>
+
+        <div id="route-diff" class="route-diff" hidden></div>
 
         <button id="btn-start" class="btn btn-primary btn-block btn-big host-only">Rennen starten</button>
         <p id="wait-host" class="wait"><span class="dot-pulse"></span> Warte auf den Host…</p>
@@ -264,6 +281,7 @@
     <div class="results-inner">
       <div id="win-hero" class="win-hero"></div>
       <div id="win-route" class="win-route"></div>
+      <div id="r-best" class="r-best" hidden></div>
       <div id="r-wins" class="r-wins"></div>
       <h3 class="rl-title">Alle Spieler</h3>
       <ol id="r-list" class="rlist"></ol>

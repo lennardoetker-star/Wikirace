@@ -367,6 +367,36 @@ body:not(.can-route) .route-only { display: none !important; }
 .score .pname { width: 9em; flex: none; }
 @media (max-width: 600px) { .score .pname { width: 6.5em; } }
 
+/* ---------- Karten-Werkzeuge, Schwierigkeit ---------- */
+.cat-note { flex-basis: 100%; padding-left: 100px; margin-top: -6px; }
+@media (max-width: 600px) { .cat-note { padding-left: 0; } }
+.acard-wrap { position: relative; }
+.acard-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+.acard-tools .tool {
+  width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface);
+  cursor: pointer; font-size: .9rem; line-height: 1; display: grid; place-items: center; padding: 0; box-shadow: var(--shadow);
+}
+.acard-tools .tool:hover { border-color: var(--blue); }
+.acard-tools .tool:disabled { opacity: .5; cursor: wait; }
+.acard-tools .tool[data-block]:hover { border-color: var(--red); }
+.acard.set { padding-right: 76px; }
+
+.route-diff {
+  margin-top: 16px; padding: 12px 14px; border-radius: var(--r); border: 1px solid var(--border-soft); background: var(--bg);
+  display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center;
+}
+.route-diff .rd-label { font-weight: 800; font-size: 1.05rem; }
+.route-diff .rd-meter { display: flex; gap: 4px; grid-row: span 2; }
+.route-diff .rd-meter i { width: 10px; height: 26px; border-radius: 3px; background: var(--surface-2); }
+.route-diff .rd-meter i.on { background: var(--c); }
+.route-diff .rd-text { color: var(--muted); font-size: .88rem; }
+.route-diff.loading { display: flex; gap: 10px; color: var(--muted); font-size: .9rem; }
+.route-diff .spinner { width: 18px; height: 18px; border-width: 2px; }
+.blocked-info button, .used-info button { font: inherit; color: var(--blue); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.r-best { margin-top: 22px; padding: 14px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--border-soft); box-shadow: var(--shadow); }
+.r-best h3 { font-family: var(--serif); font-weight: 400; font-size: 1.2rem; margin: 0 0 8px; }
+.r-best .rpath { margin: 6px 0 0; }
+
 /* ---------- QR-Code ---------- */
 .invite-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .invite-btns .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding-left: 6px; padding-right: 6px; white-space: nowrap; font-size: .86rem; }

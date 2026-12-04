@@ -13,7 +13,9 @@ Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
 - Der Host kann Start & Ziel **für alle freigeben** – dann dürfen alle Mitspieler Artikel suchen und würfeln
 - **Live-Anzeige** (vom Host einschaltbar): Im selben Artikel sieht man mit Namensschild, wo die anderen gerade lesen
 - **Siegzähler** pro Lobby (Spielerliste und Siegerseite, vom Host zurücksetzbar)
-- **Zufall mit Themen** (Musik, Film & Serie, Firmen, Stars, Allgemein oder Mix) – merkt sich, was schon dran war
+- **Zufall mit Themen** (Musik, Film & Serie, Firmen, Stars, Städte & Länder, Politiker, Allgemein – mehrere gleichzeitig) – merkt sich, was schon dran war
+- Start oder Ziel einzeln neu würfeln, einzelne Artikel **sperren**
+- **Schwierigkeit** jeder Route aus dem Link-Netz von Wikipedia (kürzester Weg, Anzahl Wege), nach der Runde mit kürzestem möglichem Weg
 - Live-Rangliste, Countdown, „Zurück“ (zählt als Klick), Aufgeben, Ergebnis mit dem Weg jedes Spielers
 - Neuladen der Seite (auch beim Host) mitten im Spiel ist kein Problem
 - Läuft am Handy und am PC, hell/dunkel umschaltbar, Artikel nur senkrecht scrollbar (kein Zoomen/Verschieben)

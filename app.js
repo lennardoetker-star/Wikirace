@@ -529,6 +529,102 @@
     for (const el of [...layer.children]) if (!keep.has(el.dataset.id)) el.remove();
   }
 
+  // ---------- Schwierigkeit einer Route ----------
+  // Schaut ins Link-Netz von Wikipedia: Links vom Start, Links zum Ziel (auch über Weiterleitungen)
+  // und – wenn nötig – eine Stufe dazwischen. Daraus: kürzester Weg, Anzahl Wege, Stufe 1–5.
+  const diffCache = new Map();
+  async function fetchPaged(params, l, pick, maxPages) {
+    let items = [], cont = {}, complete = false;
+    for (let i = 0; i < maxPages; i++) {
+      const d = await api({ ...params, ...cont }, l);
+      items.push(...pick(d));
+      if (!d.continue) { complete = true; break; }
+      cont = d.continue;
+    }
+    return { items, complete };
+  }
+
+  async function computeDifficulty(start, target, l) {
+    const out = await fetchPaged({ action: 'query', titles: start, prop: 'links', plnamespace: 0, pllimit: 'max', redirects: 1 }, l,
+      (d) => ((d.query && d.query.pages && d.query.pages[0] && d.query.pages[0].links) || []).map((x) => x.title), 4);
+    // Wer verlinkt das Ziel? (direkt oder über eine Weiterleitung)
+    const redirects = new Set();
+    const inb = await fetchPaged({ action: 'query', list: 'backlinks', bltitle: target, blnamespace: 0, bllimit: 'max', blredirect: 1, redirects: 1 }, l,
+      (d) => ((d.query && d.query.backlinks) || []).flatMap((b) => {
+        if (b.redirect) { redirects.add(b.title); return (b.redirlinks || []).map((x) => x.title); }
+        return [b.title];
+      }), 4);
+    const outSet = new Set(out.items), inSet = new Set(inb.items);
+    const base = { inbound: inSet.size, inboundMore: !inb.complete };
+    if (outSet.has(target) || [...redirects].some((r) => outSet.has(r))) return { ...base, d: 1, ways: 1, path: [start, target] };
+    const two = out.items.filter((t) => inSet.has(t) && t !== start);
+    if (two.length) return { ...base, d: 2, ways: two.length, waysMore: !out.complete || !inb.complete, path: [start, two[0], target] };
+    // Eine Stufe tiefer: führt ein Artikel vom Start zu einem, der das Ziel verlinkt?
+    const sample = inb.items.slice(0, 150);
+    let pairs = 0, example = null;
+    for (let i = 0; i < sample.length && !(pairs > 25); i += 50) {
+      const chunk = sample.slice(i, i + 50);
+      let cont = {};
+      for (let b = 0; b < 2; b++) {
+        const d = await api({ action: 'query', generator: 'links', titles: start, gplnamespace: 0, gpllimit: 'max',
+          prop: 'links', pltitles: chunk.join('|'), pllimit: 'max', redirects: 1, ...cont }, l);
+        for (const p of (d.query && d.query.pages) || []) {
+          for (const lk of p.links || []) { pairs++; if (!example) example = [start, p.title, lk.title, target]; }
+        }
+        if (!d.continue || !d.continue.gplcontinue) break;
+        cont = { gplcontinue: d.continue.gplcontinue };
+      }
+    }
+    if (pairs) return { ...base, d: 3, ways: pairs, waysMore: true, path: example };
+    return { ...base, d: 4, ways: 0, path: null };
+  }
+
+  const LEVELS = [null,
+    { label: 'Sehr leicht', c: '#14866d' }, { label: 'Leicht', c: '#4caf50' }, { label: 'Mittel', c: '#e8b100' },
+    { label: 'Schwer', c: '#ef6c00' }, { label: 'Sehr schwer', c: '#d73333' }];
+  function levelOf(r) {
+    let lv = r.d === 1 ? 1 : r.d === 2 ? (r.ways >= 8 ? 2 : 3) : r.d === 3 ? (r.ways >= 10 ? 3 : 4) : 5;
+    if (r.d >= 2 && !r.inboundMore && r.inbound < 25 && lv < 5) lv += 1;   // kaum Wege ins Ziel hinein → schwerer
+    return lv;
+  }
+  function routeDifficulty() {
+    const st = S && S.settings;
+    if (!st || !st.start || !st.target) return null;
+    const l = lang(), s = T(st.start), t = T(st.target);
+    if (!s || !t) return null;
+    const key = l + '|' + s + '|' + t;
+    if (!diffCache.has(key)) diffCache.set(key, computeDifficulty(s, t, l).catch(() => { diffCache.delete(key); return null; }));
+    return { key, promise: diffCache.get(key) };
+  }
+  function diffText(r) {
+    const plus = r.waysMore ? '+' : '';
+    if (r.d === 1) return 'Direkter Link – das Ziel ist mit 1 Klick erreichbar';
+    if (r.d === 2) return `Mindestens 2 Klicks · ${r.ways}${plus} ${r.ways === 1 ? 'Weg' : 'Wege'} mit 2 Klicks`;
+    if (r.d === 3) return `Mindestens 3 Klicks · ${r.ways}${plus} ${r.ways === 1 ? 'Weg' : 'Wege'} mit 3 Klicks gefunden`;
+    return 'Mindestens 4 Klicks – kein kurzer Weg gefunden';
+  }
+  let diffShown = null;
+  function renderDifficulty() {
+    const box = $('#route-diff');
+    const rd = routeDifficulty();
+    if (!rd) { box.hidden = true; diffShown = null; return; }
+    if (diffShown === rd.key) return;
+    diffShown = rd.key;
+    box.hidden = false;
+    box.className = 'route-diff loading';
+    box.innerHTML = '<span class="spinner"></span> Schwierigkeit wird berechnet – Wikipedia-Links werden durchsucht …';
+    rd.promise.then((r) => {
+      if (diffShown !== rd.key) return;
+      if (!r) { box.hidden = true; return; }
+      const lv = levelOf(r), L = LEVELS[lv];
+      box.className = 'route-diff';
+      box.style.setProperty('--c', L.c);
+      box.innerHTML = `<div class="rd-meter" title="Stufe ${lv} von 5">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= lv ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="rd-label" style="color:${L.c}">${L.label}</div>
+        <div class="rd-text">${esc(diffText(r))}</div>`;
+    });
+  }
+
   // ---------- Inhaltsverzeichnis ----------
   let tocHeads = [];
   const tocHidden = () => store.get('wr_toc_hidden') === '1';
@@ -909,27 +1005,87 @@
   }
 
   // ---------- Zufall mit Gedächtnis ----------
-  const CAT_KEYS = ['music', 'film', 'companies', 'stars', 'general'];
-  function catPool(cat) {
+  const CAT_KEYS = ['music', 'film', 'companies', 'stars', 'places', 'politics', 'general'];
+  const curCats = () => (S && Array.isArray(S.settings.cats) && S.settings.cats.length ? S.settings.cats : CAT_KEYS);
+  function catPool(cats) {
     const A = window.ARTICLES || {};
-    if (cat !== 'mix') return [...(A[cat] || [])];
-    return CAT_KEYS.flatMap((k) => A[k] || []);
+    return [...new Set(cats.flatMap((k) => A[k] || []))];
+  }
+  // Gesperrt = in dieser Lobby oder auf diesem Gerät gesperrt
+  const localBlocked = () => { try { return JSON.parse(localStorage.getItem('wr_blocked') || '[]'); } catch { return []; } };
+  function isBlocked(o) {
+    const keys = typeof o === 'string' ? ['de:' + o] : [o.q, o.de && 'de:' + o.de, o.en && 'en:' + o.en].filter(Boolean);
+    const all = new Set([...(S && S.blocked ? S.blocked : []), ...localBlocked()]);
+    return keys.some((k) => all.has(k));
   }
   // Gespielt = in dieser Lobby (vom Host gemerkt) oder auf diesem Gerät schon vorgeschlagen
   const localUsed = () => { try { return JSON.parse(localStorage.getItem('wr_used') || '[]'); } catch { return []; } };
   function wasUsed(deTitle) {
     const k = 'de:' + deTitle;
-    return (S && S.used && S.used.includes(k)) || localUsed().includes(k);
+    return (S && S.used && S.used.includes(k)) || localUsed().includes(k) || isBlocked(deTitle);
   }
   function rememberLocal(objs) {
     const list = localUsed();
     for (const o of objs) if (o.de && !list.includes('de:' + o.de)) list.push('de:' + o.de);
     try { localStorage.setItem('wr_used', JSON.stringify(list.slice(-800))); } catch {}
   }
-  function forgetCat(cat) {
-    const inCat = new Set(catPool(cat).map((t) => 'de:' + t));
+  function forgetCat(cats) {
+    const inCat = new Set(catPool(cats).map((t) => 'de:' + t));
     try { localStorage.setItem('wr_used', JSON.stringify(localUsed().filter((k) => !inCat.has(k)))); } catch {}
     if (isHost()) socket.emit('reset_used');
+  }
+
+  // n bekannte Artikel aus den gewählten Themen – ohne gespielte, vorgeschlagene, gesperrte und ohne "avoid"
+  async function pickKnown(n, avoid) {
+    const my = myWL(), cats = curCats();
+    const avoidSet = new Set(avoid.filter(Boolean));
+    let pool = catPool(cats).filter((t) => !wasUsed(t) && !avoidSet.has(t));
+    if (pool.length < n) {
+      forgetCat(cats);
+      pool = catPool(cats).filter((t) => !isBlocked(t) && !avoidSet.has(t));
+      toast('Alle Artikel aus diesen Themen waren schon dran – es geht von vorne los.', 4000);
+    }
+    pool.sort(() => Math.random() - 0.5);
+    const picked = [];
+    for (const cand of pool) {
+      if (picked.length === n) break;
+      const o = await routeObj(cand, 'de').catch(() => null);   // Listen sind auf Deutsch – Übersetzung kommt von Wikipedia
+      if (!o || !o.de || !o[my]) continue;                       // muss es in meiner Sprache geben
+      if (o.q && S.used && S.used.includes(o.q)) continue;
+      if (isBlocked(o) || picked.some((x) => x.de === o.de)) continue;
+      picked.push(o);
+    }
+    return picked;
+  }
+
+  // Nur Start oder nur Ziel neu würfeln
+  async function rerollSlot(which, btn) {
+    if (!canRoute()) return;
+    if (btn) btn.disabled = true;
+    try {
+      const st = S.settings, other = which === 'start' ? st.target : st.start;
+      const cur = st[which];
+      const [o] = await pickKnown(1, [cur && cur.de, other && other.de]);
+      if (o) { socket.emit('update_settings', { [which]: o }); rememberLocal([o]); }
+      else toast('Kein weiterer Artikel gefunden.');
+    } catch { toast('Wikipedia nicht erreichbar.'); }
+    if (btn) btn.disabled = false;
+  }
+
+  // Artikel sperren – in der Lobby und auf diesem Gerät – und gleich ersetzen
+  async function blockSlot(which, btn) {
+    if (!canRoute()) return;
+    const o = S.settings[which];
+    if (!o) return;
+    const keys = [o.q, o.de && 'de:' + o.de, o.en && 'en:' + o.en].filter(Boolean);
+    try {
+      const list = localBlocked();
+      for (const k of keys) if (!list.includes(k)) list.push(k);
+      localStorage.setItem('wr_blocked', JSON.stringify(list.slice(-1000)));
+    } catch {}
+    socket.emit('block', keys);
+    toast(`„${T(o)}“ gesperrt – wird nie wieder vorgeschlagen`);
+    await rerollSlot(which, btn);
   }
 
   async function randomPair(hard) {
@@ -951,24 +1107,7 @@
           socket.emit('update_settings', { start: a, target: b });
         } else toast('Keine Artikel gefunden – nochmal versuchen.');
       } else {
-        // Bekannte Artikel aus dem gewählten Thema – ohne die, die schon dran waren
-        const cat = S.settings.cat || 'mix';
-        let pool = catPool(cat).filter((t) => !wasUsed(t));
-        if (pool.length < 2) {
-          forgetCat(cat);
-          pool = catPool(cat);
-          toast('Alle Artikel aus diesem Thema waren schon dran – es geht von vorne los.', 4000);
-        }
-        pool.sort(() => Math.random() - 0.5);
-        const picked = [];
-        for (const cand of pool) {
-          if (picked.length === 2) break;
-          const o = await routeObj(cand, 'de').catch(() => null);   // Listen sind auf Deutsch – Übersetzung kommt von Wikipedia
-          if (!o || !o.de || !o[my]) continue;                       // muss es in meiner Sprache geben
-          if (o.q && S.used && S.used.includes(o.q)) continue;
-          if (picked.some((x) => x.de === o.de)) continue;
-          picked.push(o);
-        }
+        const picked = await pickKnown(2, []);
         if (picked.length === 2) {
           socket.emit('update_settings', { start: picked[0], target: picked[1] });
           rememberLocal(picked);
@@ -980,10 +1119,21 @@
   $('#set-cat').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || !canRoute()) return;
-    socket.emit('update_settings', { cat: b.dataset.v });
+    const cur = curCats(), v = b.dataset.v;
+    let next;
+    if (v === 'all') next = cur.length === CAT_KEYS.length ? ['music', 'film', 'companies', 'stars'] : [...CAT_KEYS];
+    else if (cur.length === CAT_KEYS.length) next = [v];                       // aus "Alle" heraus: nur dieses Thema
+    else next = cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v];
+    if (!next.length) return toast('Mindestens ein Thema muss an sein.');
+    socket.emit('update_settings', { cats: next });
   });
+  $$('[data-reroll]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); rerollSlot(b.dataset.reroll, b); }));
+  $$('[data-block]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); blockSlot(b.dataset.block, b); }));
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-reset-wins]') && isHost() && confirm('Siegzähler für alle auf 0 setzen?')) socket.emit('reset_wins');
+    if (e.target.closest('[data-reset-blocked]') && isHost() && confirm('Alle gesperrten Artikel wieder freigeben?')) {
+      socket.emit('reset_blocked'); try { localStorage.removeItem('wr_blocked'); } catch {} toast('Alle Sperren aufgehoben');
+    }
     if (e.target.closest('[data-reset-used]') && isHost()) { socket.emit('reset_used'); try { localStorage.removeItem('wr_used'); } catch {} toast('Gedächtnis gelöscht – alle Artikel sind wieder möglich'); }
   });
   $('#set-live').onchange = (e) => {
@@ -1109,11 +1259,20 @@
     renderCard('target', st.target);
     $('#set-openroute').checked = !!st.openRoute;
     $('#set-live').checked = !!st.live;
-    $$('#set-cat .chip').forEach((b) => b.classList.toggle('on', b.dataset.v === (st.cat || 'mix')));
+    {
+      const cats = curCats(), all = cats.length === CAT_KEYS.length;
+      $$('#set-cat .chip').forEach((b) => b.classList.toggle('on', b.dataset.v === 'all' ? all : !all && cats.includes(b.dataset.v)));
+    }
     {
       const n = (S.used || []).filter((k) => k.startsWith('de:')).length || Math.ceil((S.used || []).length / 3);
-      $('#used-info').innerHTML = n ? `🧠 ${n} Artikel waren schon dran und werden nicht nochmal gewürfelt${isHost() ? ' · <button data-reset-used>vergessen</button>' : ''}` : '';
+      const nb = new Set([...(S.blocked || []).filter((k) => k.startsWith('de:')), ...localBlocked().filter((k) => k.startsWith('de:'))]).size;
+      const parts = [];
+      if (n) parts.push(`🧠 ${n} schon gespielt${isHost() ? ' · <button data-reset-used>vergessen</button>' : ''}`);
+      if (nb) parts.push(`🚫 ${nb} gesperrt${isHost() ? ' · <button data-reset-blocked>freigeben</button>' : ''}`);
+      $('#used-info').innerHTML = parts.length ? parts.join(' &nbsp;·&nbsp; ') + ' – wird nicht mehr gewürfelt' : '';
     }
+    for (const w of ['start', 'target']) $(`.acard-tools[data-slot="${w}"]`).hidden = !st[w];
+    renderDifficulty();
     {
       const total = Object.values(S.wins || {}).reduce((a, w) => a + w.wins, 0);
       const box = $('#wins-box');
@@ -1215,6 +1374,19 @@
         <li>${avatar({ id, fcode: w.fcode, name: w.name })}<span class="pname">${esc(w.name)}${id === playerId ? ' <span class="tag you">Du</span>' : ''}</span>
           <span class="bar"><i style="width:${Math.round((w.wins / max) * 100)}%"></i></span>
           ${id === S.lastWinner ? '<span class="plus">+1</span>' : ''}<span class="n">${w.wins}</span></li>`).join('')}</ol>` : '';
+    }
+    {
+      const rd = routeDifficulty(), box = $('#r-best');
+      box.hidden = true;
+      if (rd) rd.promise.then((r) => {
+        if (!r || !S || S.status !== 'results') return;
+        const lv = levelOf(r), L = LEVELS[lv];
+        const path = r.path ? r.path.map((t, i, a) => `<span class="${i === a.length - 1 ? 'hit' : ''}">${esc(t)}</span>`).join('<i>›</i>') : '';
+        box.innerHTML = `<h3>🧭 Kürzester möglicher Weg</h3>
+          <div class="muted small">Schwierigkeit: <b style="color:${L.c}">${L.label}</b> · ${esc(diffText(r))}</div>
+          ${path ? `<div class="rpath">${path}</div>` : ''}`;
+        box.hidden = false;
+      });
     }
     const route = $('#win-route');
     if (winner && winner.path && winner.path.length) {
