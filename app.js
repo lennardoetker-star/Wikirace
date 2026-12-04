@@ -46,6 +46,7 @@
   const getName = () => { const n = $('#name').value.trim(); store.set('wr_name', n); return n; };
   const show = (view) => { for (const v of $$('.view')) v.hidden = v.id !== `view-${view}`; };
 
+  const I = (n, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
   const COLORS = ['#3366cc', '#14866d', '#d73333', '#ac6600', '#6b4ba1', '#0e7490', '#b32424', '#447ff5', '#00af89', '#c2185b'];
   function colorOf(p) {
     let h = 0;
@@ -544,10 +545,12 @@
     return { items, complete };
   }
 
-  async function computeDifficulty(start, target, l) {
+  async function computeDifficulty(start, target, l, stage = () => {}) {
+    stage('Links im Startartikel lesen');
     const out = await fetchPaged({ action: 'query', titles: start, prop: 'links', plnamespace: 0, pllimit: 'max', redirects: 1 }, l,
       (d) => ((d.query && d.query.pages && d.query.pages[0] && d.query.pages[0].links) || []).map((x) => x.title), 4);
     // Wer verlinkt das Ziel? (direkt oder über eine Weiterleitung)
+    stage('Wer verlinkt das Ziel?');
     const redirects = new Set();
     const inb = await fetchPaged({ action: 'query', list: 'backlinks', bltitle: target, blnamespace: 0, bllimit: 'max', blredirect: 1, redirects: 1 }, l,
       (d) => ((d.query && d.query.backlinks) || []).flatMap((b) => {
@@ -560,6 +563,7 @@
     const two = out.items.filter((t) => inSet.has(t) && t !== start);
     if (two.length) return { ...base, d: 2, ways: two.length, waysMore: !out.complete || !inb.complete, path: [start, two[0], target] };
     // Eine Stufe tiefer: führt ein Artikel vom Start zu einem, der das Ziel verlinkt?
+    stage('Wege dazwischen suchen');
     const sample = inb.items.slice(0, 150);
     let pairs = 0, example = null;
     for (let i = 0; i < sample.length && !(pairs > 25); i += 50) {
@@ -582,10 +586,16 @@
   const LEVELS = [null,
     { label: 'Sehr leicht', c: '#14866d' }, { label: 'Leicht', c: '#4caf50' }, { label: 'Mittel', c: '#e8b100' },
     { label: 'Schwer', c: '#ef6c00' }, { label: 'Sehr schwer', c: '#d73333' }];
+  // Geschätzte Klicks, die Spieler wirklich brauchen (man findet selten den kürzesten Weg)
+  function estClicks(r) {
+    let e = r.d === 1 ? 1 : r.d === 2 ? (r.ways >= 8 ? 2 : 3) : r.d === 3 ? (r.ways >= 10 ? 5 : 6) : 8;
+    if (r.d >= 2 && !r.inboundMore && r.inbound < 25) e += r.d >= 4 ? 3 : 2;   // kaum Wege ins Ziel hinein → länger suchen
+    return e;
+  }
+  // Stufe aus den geschätzten Klicks: schwer erst ab etwa 8 Klicks
   function levelOf(r) {
-    let lv = r.d === 1 ? 1 : r.d === 2 ? (r.ways >= 8 ? 2 : 3) : r.d === 3 ? (r.ways >= 10 ? 3 : 4) : 5;
-    if (r.d >= 2 && !r.inboundMore && r.inbound < 25 && lv < 5) lv += 1;   // kaum Wege ins Ziel hinein → schwerer
-    return lv;
+    const e = estClicks(r);
+    return e <= 2 ? 1 : e <= 4 ? 2 : e <= 7 ? 3 : e <= 10 ? 4 : 5;
   }
   function routeDifficulty() {
     const st = S && S.settings;
@@ -593,8 +603,13 @@
     const l = lang(), s = T(st.start), t = T(st.target);
     if (!s || !t) return null;
     const key = l + '|' + s + '|' + t;
-    if (!diffCache.has(key)) diffCache.set(key, computeDifficulty(s, t, l).catch(() => { diffCache.delete(key); return null; }));
-    return { key, promise: diffCache.get(key) };
+    if (!diffCache.has(key)) {
+      const entry = { stage: 'Wikipedia-Links werden durchsucht' };
+      entry.promise = computeDifficulty(s, t, l, (txt) => { entry.stage = txt; }).catch(() => { diffCache.delete(key); return null; });
+      diffCache.set(key, entry);
+    }
+    const e = diffCache.get(key);
+    return { key, promise: e.promise, entry: e };
   }
   function diffText(r) {
     const plus = r.waysMore ? '+' : '';
@@ -603,6 +618,7 @@
     if (r.d === 3) return `Mindestens 3 Klicks · ${r.ways}${plus} ${r.ways === 1 ? 'Weg' : 'Wege'} mit 3 Klicks gefunden`;
     return 'Mindestens 4 Klicks – kein kurzer Weg gefunden';
   }
+  const estText = (r) => { const e = estClicks(r); return e >= 11 ? 'über 10 Klicks' : `etwa ${e} ${e === 1 ? 'Klick' : 'Klicks'}`; };
   let diffShown = null;
   function renderDifficulty() {
     const box = $('#route-diff');
@@ -611,17 +627,36 @@
     if (diffShown === rd.key) return;
     diffShown = rd.key;
     box.hidden = false;
-    box.className = 'route-diff loading';
-    box.innerHTML = '<span class="spinner"></span> Schwierigkeit wird berechnet – Wikipedia-Links werden durchsucht …';
-    rd.promise.then((r) => {
+    box.className = 'route-diff calc';
+    box.style.removeProperty('--c');
+    box.innerHTML = `<div class="rd-meter wave">${[1, 2, 3, 4, 5].map(() => '<i></i>').join('')}</div>
+      <div class="rd-label">Schwierigkeit wird berechnet<span class="dots"><b>.</b><b>.</b><b>.</b></span></div>
+      <div class="rd-text"><span class="rd-stage">${esc(rd.entry.stage)}</span></div>`;
+    // Anzeige, woran gerade gerechnet wird
+    const stageEl = box.querySelector('.rd-stage');
+    let shownStage = rd.entry.stage;
+    const tick = setInterval(() => {
+      if (diffShown !== rd.key || !box.contains(stageEl)) return clearInterval(tick);
+      if (rd.entry.stage !== shownStage) {
+        shownStage = rd.entry.stage;
+        stageEl.classList.remove('in'); void stageEl.offsetWidth;
+        stageEl.textContent = shownStage; stageEl.classList.add('in');
+      }
+    }, 150);
+    const started = Date.now();
+    rd.promise.then(async (r) => {
+      clearInterval(tick);
+      // kurz stehen lassen, damit die Animation nicht nur aufblitzt
+      const wait = 700 - (Date.now() - started);
+      if (wait > 0) await new Promise((res) => setTimeout(res, wait));
       if (diffShown !== rd.key) return;
       if (!r) { box.hidden = true; return; }
       const lv = levelOf(r), L = LEVELS[lv];
-      box.className = 'route-diff';
+      box.className = 'route-diff done';
       box.style.setProperty('--c', L.c);
-      box.innerHTML = `<div class="rd-meter" title="Stufe ${lv} von 5">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= lv ? 'on' : ''}"></i>`).join('')}</div>
+      box.innerHTML = `<div class="rd-meter" title="Stufe ${lv} von 5">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= lv ? 'on' : ''}" style="--i:${i}"></i>`).join('')}</div>
         <div class="rd-label" style="color:${L.c}">${L.label}</div>
-        <div class="rd-text">${esc(diffText(r))}</div>`;
+        <div class="rd-text">Schwierigkeit dieser Route · Details siehst du nach der Runde</div>`;
     });
   }
 
@@ -1163,7 +1198,7 @@
     const fb = e.target.closest('[data-addfriend]');
     if (fb) {
       const err = F.add(fb.dataset.addfriend, fb.dataset.name);
-      toast(err || `${fb.dataset.name} ist jetzt dein Freund 🤝`);
+      toast(err || `${fb.dataset.name} ist jetzt dein Freund`);
       if (S && S.status === 'lobby') renderLobby();
       return;
     }
@@ -1184,7 +1219,8 @@
   $('#btn-again').onclick = () => socket.emit('back_to_lobby');
 
   // ---------- Darstellung ----------
-  const modeName = (m) => (m === 'clicks' ? '🖱 Wenigste Klicks' : '⏱ Auf Zeit');
+  const modeName = (m) => (m === 'clicks' ? 'Wenigste Klicks' : 'Auf Zeit');
+  const modeIcon = (m) => I(m === 'clicks' ? 'pointer' : 'timer');
 
   function render(prevStatus) {
     document.body.classList.toggle('is-host', isHost());
@@ -1203,7 +1239,7 @@
     if (!p.connected) tags.push('<span class="tag">offline</span>');
     const pl = S.status === 'lobby' ? p.wlang : (p.plang || p.wlang);
     const w = S.wins && S.wins[p.id];
-    if (w && w.wins) tags.push(`<span class="tag win" title="${w.wins} ${w.wins === 1 ? 'Sieg' : 'Siege'}">🏆 ${w.wins}</span>`);
+    if (w && w.wins) tags.push(`<span class="tag win" title="${w.wins} ${w.wins === 1 ? 'Sieg' : 'Siege'}">${I('trophy')} ${w.wins}</span>`);
     if (pl && S.players.some((x) => (S.status === 'lobby' ? x.wlang : (x.plang || x.wlang)) !== pl)) tags.push(`<span class="tag lang" title="spielt auf ${LANG_NAME[pl] || pl}">${String(pl).toUpperCase()}</span>`);
     return `<li class="${p.connected ? '' : 'offline'}">${avatar(p)}<span class="pname">${esc(p.name)}</span>${tags.join('')}${extra}</li>`;
   }
@@ -1215,7 +1251,7 @@
     if (!title) {
       shownCards[which] = null;
       el.className = 'acard empty';
-      el.innerHTML = canRoute() ? 'Unten suchen oder 🎲 würfeln' : 'Noch nicht gewählt';
+      el.innerHTML = canRoute() ? `Unten suchen oder ${I('dice')} würfeln` : 'Noch nicht gewählt';
       return;
     }
     const key = lang() + '|' + title;
@@ -1237,7 +1273,7 @@
     $('#lobby-players').innerHTML = S.players.map((p) => {
       let extra = '';
       if (p.id !== playerId && p.fcode && !F.isFriend(p.fcode) && p.fcode !== F.code()) {
-        extra += `<button class="add-btn" data-addfriend="${esc(p.fcode)}" data-name="${esc(p.name)}" title="Als Freund hinzufügen">➕ Freund</button>`;
+        extra += `<button class="add-btn" data-addfriend="${esc(p.fcode)}" data-name="${esc(p.name)}" title="Als Freund hinzufügen">${I('plus')} Freund</button>`;
       }
       if (isHost() && p.id !== playerId) extra += `<button class="kick" data-kick="${esc(p.id)}" title="Entfernen">✕</button>`;
       return playerRow(p, extra);
@@ -1267,8 +1303,8 @@
       const n = (S.used || []).filter((k) => k.startsWith('de:')).length || Math.ceil((S.used || []).length / 3);
       const nb = new Set([...(S.blocked || []).filter((k) => k.startsWith('de:')), ...localBlocked().filter((k) => k.startsWith('de:'))]).size;
       const parts = [];
-      if (n) parts.push(`🧠 ${n} schon gespielt${isHost() ? ' · <button data-reset-used>vergessen</button>' : ''}`);
-      if (nb) parts.push(`🚫 ${nb} gesperrt${isHost() ? ' · <button data-reset-blocked>freigeben</button>' : ''}`);
+      if (n) parts.push(`${I('history')} ${n} schon gespielt${isHost() ? ' · <button data-reset-used>vergessen</button>' : ''}`);
+      if (nb) parts.push(`${I('ban')} ${nb} gesperrt${isHost() ? ' · <button data-reset-blocked>freigeben</button>' : ''}`);
       $('#used-info').innerHTML = parts.length ? parts.join(' &nbsp;·&nbsp; ') + ' – wird nicht mehr gewürfelt' : '';
     }
     for (const w of ['start', 'target']) $(`.acard-tools[data-slot="${w}"]`).hidden = !st[w];
@@ -1277,7 +1313,7 @@
       const total = Object.values(S.wins || {}).reduce((a, w) => a + w.wins, 0);
       const box = $('#wins-box');
       box.hidden = !total;
-      if (total) box.innerHTML = `<span>🏆</span><span class="wb-text">${total} ${total === 1 ? 'Runde' : 'Runden'} gewertet</span>${isHost() ? '<button class="link-btn" data-reset-wins>zurücksetzen</button>' : ''}`;
+      if (total) box.innerHTML = `${I('trophy')}<span class="wb-text">${total} ${total === 1 ? 'Runde' : 'Runden'} gewertet</span>${isHost() ? '<button class="link-btn" data-reset-wins>zurücksetzen</button>' : ''}`;
     }
     $('#live-hint').hidden = isHost() || !st.live;
     $('#route-open-hint').hidden = isHost() || !st.openRoute;
@@ -1300,7 +1336,7 @@
     show('game');
     const st = S.settings;
     $('#g-target').textContent = T(st.target);
-    $('#mode-label').textContent = st.mode === 'clicks' ? `${modeName(st.mode)} · ${st.timeLimit} min` : modeName(st.mode);
+    $('#mode-label').innerHTML = modeIcon(st.mode) + ' ' + (st.mode === 'clicks' ? `${modeName(st.mode)} · ${st.timeLimit} min` : modeName(st.mode));
     $('#g-timer-label').textContent = st.mode === 'clicks' ? 'Restzeit' : 'Zeit';
     $('#cd-start').textContent = T(st.start);
     $('#cd-target').textContent = T(st.target);
@@ -1350,19 +1386,19 @@
     if (winner) {
       hero.className = 'win-hero';
       hero.innerHTML = `
-        <span class="win-badge">${iWon ? '🎉 Du hast gewonnen!' : 'Gewinner'}</span>
-        <div class="win-avatar"><span class="win-crown">👑</span>${avatar(winner)}</div>
+        <span class="win-badge">${iWon ? I('trophy') + ' Du hast gewonnen!' : 'Gewinner'}</span>
+        <div class="win-avatar"><span class="win-crown">${I('crown')}</span>${avatar(winner)}</div>
         <h1 class="win-name">${esc(winner.name)}</h1>
         <p class="win-sub">${esc(T(st.start))} → <b>${esc(T(st.target))}</b></p>
         <div class="win-stats">
           <div class="ws"><b>${fmtTime(winner.time)}</b><span>Zeit</span></div>
           <div class="ws"><b>${winner.clicks}</b><span>${winner.clicks === 1 ? 'Klick' : 'Klicks'}</span></div>
-          <div class="ws"><b>${modeName(st.mode).split(' ')[0]}</b><span>${st.mode === 'clicks' ? 'Wenigste Klicks' : 'Auf Zeit'}</span></div>
+          <div class="ws"><b>${modeIcon(st.mode)}</b><span>${st.mode === 'clicks' ? 'Wenigste Klicks' : 'Auf Zeit'}</span></div>
         </div>`;
     } else {
       hero.className = 'win-hero none';
       hero.innerHTML = `
-        <div class="fail-emoji">⌛</div>
+        <div class="big-ico">${I('hourglass')}</div>
         <h1 class="win-name">Niemand hat's geschafft</h1>
         <p class="win-sub">${esc(T(st.start))} → <b>${esc(T(st.target))}</b></p>`;
     }
@@ -1370,7 +1406,7 @@
     {
       const all = Object.entries(S.wins || {}).filter(([, w]) => w.wins > 0).sort((a, b) => b[1].wins - a[1].wins);
       const max = all.length ? all[0][1].wins : 1;
-      $('#r-wins').innerHTML = all.length ? `<h3>🏆 Siege in dieser Lobby</h3><ol class="score">${all.map(([id, w]) => `
+      $('#r-wins').innerHTML = all.length ? `<h3>${I('trophy')} Siege in dieser Lobby</h3><ol class="score">${all.map(([id, w]) => `
         <li>${avatar({ id, fcode: w.fcode, name: w.name })}<span class="pname">${esc(w.name)}${id === playerId ? ' <span class="tag you">Du</span>' : ''}</span>
           <span class="bar"><i style="width:${Math.round((w.wins / max) * 100)}%"></i></span>
           ${id === S.lastWinner ? '<span class="plus">+1</span>' : ''}<span class="n">${w.wins}</span></li>`).join('')}</ol>` : '';
@@ -1382,8 +1418,8 @@
         if (!r || !S || S.status !== 'results') return;
         const lv = levelOf(r), L = LEVELS[lv];
         const path = r.path ? r.path.map((t, i, a) => `<span class="${i === a.length - 1 ? 'hit' : ''}">${esc(t)}</span>`).join('<i>›</i>') : '';
-        box.innerHTML = `<h3>🧭 Kürzester möglicher Weg</h3>
-          <div class="muted small">Schwierigkeit: <b style="color:${L.c}">${L.label}</b> · ${esc(diffText(r))}</div>
+        box.innerHTML = `<h3>${I('compass')} Kürzester möglicher Weg</h3>
+          <div class="muted small">Schwierigkeit: <b style="color:${L.c}">${L.label}</b> (geschätzt ${estText(r)}) · ${esc(diffText(r))}</div>
           ${path ? `<div class="rpath">${path}</div>` : ''}`;
         box.hidden = false;
       });
@@ -1399,9 +1435,8 @@
     } else route.hidden = true;
 
     let place = 0;
-    const medal = ['🥇', '🥈', '🥉'];
     $('#r-list').innerHTML = ranked.map((p) => {
-      const rank = p.finished ? (medal[place] || `${place + 1}.`) : '–';
+      const rank = p.finished ? (place < 3 ? `<span class="medal m${place + 1}">${place + 1}</span>` : `${place + 1}.`) : '–';
       if (p.finished) place++;
       const r = p.finished
         ? `<b>${st.mode === 'clicks' ? `${klicks(p.clicks)} · ${fmtTime(p.time)}` : `${fmtTime(p.time)} · ${klicks(p.clicks)}`}</b>`
@@ -1520,7 +1555,7 @@
         <button class="f-x" data-req-no="${esc(r.code)}" title="Ablehnen">✕</button></div>`).join('');
     const list = F.list();
     if (!list.length) {
-      $('#friend-list').innerHTML = '<li class="f-empty">Noch keine Freunde. Teile deinen Code oder tippe in einer Lobby bei Mitspielern auf „➕ Freund“.</li>';
+      $('#friend-list').innerHTML = '<li class="f-empty">Noch keine Freunde. Teile deinen Code oder tippe in einer Lobby bei Mitspielern auf „+ Freund“.</li>';
       return;
     }
     const order = (f) => { const st = F.status(f.code); return !st ? 1 : st.lobby ? 0 : st.online ? 1 : 2; };
@@ -1540,7 +1575,7 @@
     if (!el || !S) return;
     const list = F.list();
     if (!list.length && !F.requests().length) {
-      el.innerHTML = '<li class="f-empty">Noch keine Freunde – tippe oben bei Mitspielern auf „➕ Freund“ oder gib auf der Startseite einen Freundescode ein.</li>';
+      el.innerHTML = '<li class="f-empty">Noch keine Freunde – tippe oben bei Mitspielern auf „+ Freund“ oder gib auf der Startseite einen Freundescode ein.</li>';
       return;
     }
     const inLobby = new Set(S.players.map((p) => p.fcode).filter(Boolean));
@@ -1581,13 +1616,13 @@
   });
   $('#friend-requests').addEventListener('click', (e) => {
     const y = e.target.closest('[data-req-yes]');
-    if (y) { F.add(y.dataset.reqYes, y.dataset.name); toast(`${y.dataset.name} ist jetzt dein Freund 🤝`); return renderFriends(); }
+    if (y) { F.add(y.dataset.reqYes, y.dataset.name); toast(`${y.dataset.name} ist jetzt dein Freund`); return renderFriends(); }
     const n = e.target.closest('[data-req-no]');
     if (n) { F.dismissRequest(n.dataset.reqNo); renderFriends(); }
   });
   $('#invite-list').addEventListener('click', async (e) => {
     const y = e.target.closest('[data-req-yes]');
-    if (y) { F.add(y.dataset.reqYes, y.dataset.name); toast(`${y.dataset.name} ist jetzt dein Freund 🤝`); return rerenderFriendViews(); }
+    if (y) { F.add(y.dataset.reqYes, y.dataset.name); toast(`${y.dataset.name} ist jetzt dein Freund`); return rerenderFriendViews(); }
     const n = e.target.closest('[data-req-no]');
     if (n) { F.dismissRequest(n.dataset.reqNo); return rerenderFriendViews(); }
     const b = e.target.closest('[data-invite]');
@@ -1644,7 +1679,7 @@
   if (qs.get('friend')) {
     const code = qs.get('friend'), n = qs.get('n') || '';
     const err = F.add(code, n);
-    setTimeout(() => toast(err || `${n || 'Freund'} ist jetzt in deiner Freundesliste 🤝`, 3500), 400);
+    setTimeout(() => toast(err || `${n || 'Freund'} ist jetzt in deiner Freundesliste`, 3500), 400);
     qs.delete('friend'); qs.delete('n');
     history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs : ''));
   }
