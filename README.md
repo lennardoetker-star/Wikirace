@@ -12,6 +12,8 @@ Läuft komplett ohne eigenen Server, also einfach über **GitHub Pages**.
 - Start/Ziel: selbst eingeben (mit Vorschlägen), zufällig aus bekannten Artikeln oder komplett zufällig
 - Der Host kann Start & Ziel **für alle freigeben** – dann dürfen alle Mitspieler Artikel suchen und würfeln
 - **Live-Anzeige** (vom Host einschaltbar): Im selben Artikel sieht man mit Namensschild, wo die anderen gerade lesen
+- **Siegzähler** pro Lobby (Spielerliste und Siegerseite, vom Host zurücksetzbar)
+- **Zufall mit Themen** (Musik, Film & Serie, Firmen, Stars, Allgemein oder Mix) – merkt sich, was schon dran war
 - Live-Rangliste, Countdown, „Zurück“ (zählt als Klick), Aufgeben, Ergebnis mit dem Weg jedes Spielers
 - Neuladen der Seite (auch beim Host) mitten im Spiel ist kein Problem
 - Läuft am Handy und am PC, hell/dunkel umschaltbar, Artikel nur senkrecht scrollbar (kein Zoomen/Verschieben)

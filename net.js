@@ -94,11 +94,16 @@
   function createRoom(code, saved) {
     const r = {
       code, hostId: me.playerId, status: 'lobby', round: 0,
-      settings: { mode: 'speed', timeLimit: 10, start: null, target: null, openRoute: false, startBy: null, targetBy: null, live: false },
+      settings: { mode: 'speed', timeLimit: 10, start: null, target: null, openRoute: false, startBy: null, targetBy: null, live: false, cat: 'mix' },
+      wins: {},        // Siegzähler: id -> { name, fcode, wins }
+      used: [],        // schon gespielte Artikel (Wikidata-ID oder "de:Titel"), damit der Zufall nichts wiederholt
+      lastWinner: null,
       players: new Map(), startedAt: null, endsAt: null, timer: null,
     };
     if (saved && saved.code === code) {
-      Object.assign(r, { status: saved.status, round: saved.round, settings: saved.settings, startedAt: saved.startedAt, endsAt: saved.endsAt });
+      Object.assign(r, { status: saved.status, round: saved.round, settings: saved.settings, startedAt: saved.startedAt, endsAt: saved.endsAt,
+        wins: saved.wins || {}, used: saved.used || [], lastWinner: saved.lastWinner || null });
+      if (!r.settings.cat) r.settings.cat = 'mix';
       // Gespeicherte Lobby aus einer älteren Version (Start/Ziel als reiner Text)
       if (typeof r.settings.start === 'string') r.settings.start = null;
       if (typeof r.settings.target === 'string') r.settings.target = null;
@@ -130,6 +135,7 @@
       code: room.code, hostId: room.hostId, status: room.status, settings: room.settings,
       startedAt: room.startedAt, endsAt: room.endsAt, serverNow: Date.now(), round: room.round,
       ranking: room.status === 'results' ? ranking() : null,
+      wins: room.wins, used: room.used, lastWinner: room.lastWinner,
       players: [...room.players.values()].map((p) => ({
         id: p.id, name: p.name, fcode: p.fcode || null, wlang: p.wlang, plang: p.plang, connected: p.connected,
         clicks: p.clicks, finished: p.finished, gaveUp: p.gaveUp, time: p.time,
@@ -142,7 +148,7 @@
   function save() {
     store.set(HOST_SAVE_KEY, {
       code: room.code, status: room.status, round: room.round, settings: room.settings,
-      startedAt: room.startedAt, endsAt: room.endsAt,
+      startedAt: room.startedAt, endsAt: room.endsAt, wins: room.wins, used: room.used, lastWinner: room.lastWinner,
       players: [...room.players.values()].map(({ conn, local, connected, lastSeen, ...rest }) => rest),
     });
   }
@@ -160,6 +166,15 @@
     if (room.status !== 'playing') return;
     clearTimeout(room.timer);
     room.status = 'results';
+    // Siegzähler: Platz 1 bekommt einen Sieg (nur wer wirklich angekommen ist)
+    const first = room.players.get(ranking()[0]);
+    room.lastWinner = null;
+    if (first && first.finished) {
+      const w = room.wins[first.id] || { name: first.name, fcode: first.fcode || null, wins: 0 };
+      w.name = first.name; w.fcode = first.fcode || w.fcode; w.wins += 1;
+      room.wins[first.id] = w;
+      room.lastWinner = first.id;
+    }
     broadcast();
   }
 
@@ -228,6 +243,7 @@
           if ('openRoute' in d) s.openRoute = !!d.openRoute;
           if ('live' in d) s.live = !!d.live;
         }
+        if (['mix', 'music', 'film', 'companies', 'stars', 'general'].includes(d.cat)) s.cat = d.cat;
         if ('start' in d) { s.start = cleanRoute(d.start); s.startBy = s.start ? p.name : null; }
         if ('target' in d) { s.target = cleanRoute(d.target); s.targetBy = s.target ? p.name : null; }
         return broadcast();
@@ -247,6 +263,11 @@
           const first = start[x.plang];
           Object.assign(x, { clicks: 0, path: [first], current: first, q: start.q || null, pos: null, finished: false, gaveUp: false, time: null });
         }
+        // Gespielte Artikel merken (für den Zufall)
+        for (const a of [start, target]) {
+          for (const k of [a.q, a.de && 'de:' + a.de, a.en && 'en:' + a.en]) if (k && !room.used.includes(k)) room.used.push(k);
+        }
+        if (room.used.length > 600) room.used.splice(0, room.used.length - 600);
         room.round += 1;
         room.status = 'playing';
         room.startedAt = Date.now() + COUNTDOWN_MS;
@@ -303,6 +324,16 @@
         return checkRoundEnd();
 
       case 'end_round': if (isHost) endRound(); return;
+
+      case 'reset_wins':
+        if (!isHost) return;
+        room.wins = {}; room.lastWinner = null;
+        return broadcast();
+
+      case 'reset_used':
+        if (!isHost) return;
+        room.used = [];
+        return broadcast();
 
       case 'back_to_lobby':
         if (!isHost || room.status !== 'results') return;

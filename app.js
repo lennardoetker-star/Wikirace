@@ -899,6 +899,30 @@
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') setArticle(w, input.value); });
   }
 
+  // ---------- Zufall mit Gedächtnis ----------
+  const CAT_KEYS = ['music', 'film', 'companies', 'stars', 'general'];
+  function catPool(cat) {
+    const A = window.ARTICLES || {};
+    if (cat !== 'mix') return [...(A[cat] || [])];
+    return CAT_KEYS.flatMap((k) => A[k] || []);
+  }
+  // Gespielt = in dieser Lobby (vom Host gemerkt) oder auf diesem Gerät schon vorgeschlagen
+  const localUsed = () => { try { return JSON.parse(localStorage.getItem('wr_used') || '[]'); } catch { return []; } };
+  function wasUsed(deTitle) {
+    const k = 'de:' + deTitle;
+    return (S && S.used && S.used.includes(k)) || localUsed().includes(k);
+  }
+  function rememberLocal(objs) {
+    const list = localUsed();
+    for (const o of objs) if (o.de && !list.includes('de:' + o.de)) list.push('de:' + o.de);
+    try { localStorage.setItem('wr_used', JSON.stringify(list.slice(-800))); } catch {}
+  }
+  function forgetCat(cat) {
+    const inCat = new Set(catPool(cat).map((t) => 'de:' + t));
+    try { localStorage.setItem('wr_used', JSON.stringify(localUsed().filter((k) => !inCat.has(k)))); } catch {}
+    if (isHost()) socket.emit('reset_used');
+  }
+
   async function randomPair(hard) {
     if (!canRoute()) return;
     const btns = [$('#btn-random'), $('#btn-random-hard')];
@@ -913,22 +937,46 @@
           start = start || good[0];
           target = target || good.find((t) => t !== start);
         }
+        if (start && target) {
+          const [a, b] = await Promise.all([routeObj(start, my), routeObj(target, my)]);
+          socket.emit('update_settings', { start: a, target: b });
+        } else toast('Keine Artikel gefunden – nochmal versuchen.');
       } else {
-        const pool = [...(window.ARTICLES[my] || [])].sort(() => Math.random() - 0.5);
-        for (const cand of pool) {
-          const t = await resolveTitle(cand, my).catch(() => null);
-          if (!t) continue;
-          if (!start) start = t; else if (t !== start) { target = t; break; }
+        // Bekannte Artikel aus dem gewählten Thema – ohne die, die schon dran waren
+        const cat = S.settings.cat || 'mix';
+        let pool = catPool(cat).filter((t) => !wasUsed(t));
+        if (pool.length < 2) {
+          forgetCat(cat);
+          pool = catPool(cat);
+          toast('Alle Artikel aus diesem Thema waren schon dran – es geht von vorne los.', 4000);
         }
+        pool.sort(() => Math.random() - 0.5);
+        const picked = [];
+        for (const cand of pool) {
+          if (picked.length === 2) break;
+          const o = await routeObj(cand, 'de').catch(() => null);   // Listen sind auf Deutsch – Übersetzung kommt von Wikipedia
+          if (!o || !o.de || !o[my]) continue;                       // muss es in meiner Sprache geben
+          if (o.q && S.used && S.used.includes(o.q)) continue;
+          if (picked.some((x) => x.de === o.de)) continue;
+          picked.push(o);
+        }
+        if (picked.length === 2) {
+          socket.emit('update_settings', { start: picked[0], target: picked[1] });
+          rememberLocal(picked);
+        } else toast('Keine Artikel gefunden – nochmal versuchen.');
       }
-      if (start && target) {
-        const [a, b] = await Promise.all([routeObj(start, my), routeObj(target, my)]);
-        socket.emit('update_settings', { start: a, target: b });
-      }
-      else toast('Keine Artikel gefunden – nochmal versuchen.');
     } catch { toast('Wikipedia nicht erreichbar.'); }
     btns.forEach((b) => (b.disabled = false));
   }
+  $('#set-cat').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || !canRoute()) return;
+    socket.emit('update_settings', { cat: b.dataset.v });
+  });
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-reset-wins]') && isHost() && confirm('Siegzähler für alle auf 0 setzen?')) socket.emit('reset_wins');
+    if (e.target.closest('[data-reset-used]') && isHost()) { socket.emit('reset_used'); try { localStorage.removeItem('wr_used'); } catch {} toast('Gedächtnis gelöscht – alle Artikel sind wieder möglich'); }
+  });
   $('#set-live').onchange = (e) => {
     if (!isHost()) return;
     socket.emit('update_settings', { live: e.target.checked });
@@ -995,6 +1043,8 @@
     if (p.id === playerId) tags.push('<span class="tag you">Du</span>');
     if (!p.connected) tags.push('<span class="tag">offline</span>');
     const pl = S.status === 'lobby' ? p.wlang : (p.plang || p.wlang);
+    const w = S.wins && S.wins[p.id];
+    if (w && w.wins) tags.push(`<span class="tag win" title="${w.wins} ${w.wins === 1 ? 'Sieg' : 'Siege'}">🏆 ${w.wins}</span>`);
     if (pl && S.players.some((x) => (S.status === 'lobby' ? x.wlang : (x.plang || x.wlang)) !== pl)) tags.push(`<span class="tag lang" title="spielt auf ${LANG_NAME[pl] || pl}">${String(pl).toUpperCase()}</span>`);
     return `<li class="${p.connected ? '' : 'offline'}">${avatar(p)}<span class="pname">${esc(p.name)}</span>${tags.join('')}${extra}</li>`;
   }
@@ -1050,6 +1100,17 @@
     renderCard('target', st.target);
     $('#set-openroute').checked = !!st.openRoute;
     $('#set-live').checked = !!st.live;
+    $$('#set-cat .chip').forEach((b) => b.classList.toggle('on', b.dataset.v === (st.cat || 'mix')));
+    {
+      const n = (S.used || []).filter((k) => k.startsWith('de:')).length || Math.ceil((S.used || []).length / 3);
+      $('#used-info').innerHTML = n ? `🧠 ${n} Artikel waren schon dran und werden nicht nochmal gewürfelt${isHost() ? ' · <button data-reset-used>vergessen</button>' : ''}` : '';
+    }
+    {
+      const total = Object.values(S.wins || {}).reduce((a, w) => a + w.wins, 0);
+      const box = $('#wins-box');
+      box.hidden = !total;
+      if (total) box.innerHTML = `<span>🏆</span><span class="wb-text">${total} ${total === 1 ? 'Runde' : 'Runden'} gewertet</span>${isHost() ? '<button class="link-btn" data-reset-wins>zurücksetzen</button>' : ''}`;
+    }
     $('#live-hint').hidden = isHost() || !st.live;
     $('#route-open-hint').hidden = isHost() || !st.openRoute;
     const by = (who) => (who && (st.openRoute || who !== (S.players.find((p) => p.id === S.hostId) || {}).name) ? ` <span class="by">· gewählt von ${esc(who)}</span>` : '');
@@ -1138,6 +1199,14 @@
         <p class="win-sub">${esc(T(st.start))} → <b>${esc(T(st.target))}</b></p>`;
     }
 
+    {
+      const all = Object.entries(S.wins || {}).filter(([, w]) => w.wins > 0).sort((a, b) => b[1].wins - a[1].wins);
+      const max = all.length ? all[0][1].wins : 1;
+      $('#r-wins').innerHTML = all.length ? `<h3>🏆 Siege in dieser Lobby</h3><ol class="score">${all.map(([id, w]) => `
+        <li>${avatar({ id, fcode: w.fcode, name: w.name })}<span class="pname">${esc(w.name)}${id === playerId ? ' <span class="tag you">Du</span>' : ''}</span>
+          <span class="bar"><i style="width:${Math.round((w.wins / max) * 100)}%"></i></span>
+          ${id === S.lastWinner ? '<span class="plus">+1</span>' : ''}<span class="n">${w.wins}</span></li>`).join('')}</ol>` : '';
+    }
     const route = $('#win-route');
     if (winner && winner.path && winner.path.length) {
       const steps = winner.path;

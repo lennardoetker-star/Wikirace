@@ -103,6 +103,7 @@
         </div>
         <div class="panel">
           <div class="panel-head"><h2>Spieler</h2><span id="player-count" class="count"></span></div>
+          <div id="wins-box" class="wins-box" hidden></div>
           <ul id="lobby-players" class="plist"></ul>
         </div>
         <div class="panel">
@@ -158,6 +159,18 @@
             <button id="btn-random" class="btn btn-small">🎲 Zufällig</button>
             <button id="btn-random-hard" class="btn btn-small" title="Komplett zufällige Artikel – oft sehr schwer">🔥 Schwer</button>
           </div>
+        </div>
+        <div class="sub-row cat-row route-only">
+          <span class="field-label inline">Thema</span>
+          <div class="chips" id="set-cat">
+            <button class="chip" data-v="mix">🎲 Mix</button>
+            <button class="chip" data-v="music">🎵 Musik</button>
+            <button class="chip" data-v="film">🎬 Film &amp; Serie</button>
+            <button class="chip" data-v="companies">🏢 Firmen</button>
+            <button class="chip" data-v="stars">⭐ Stars</button>
+            <button class="chip" data-v="general">🌍 Allgemein</button>
+          </div>
+          <span id="used-info" class="muted small used-info"></span>
         </div>
         <label class="switch host-only">
           <input type="checkbox" id="set-openroute">
@@ -250,6 +263,7 @@
     <div class="results-inner">
       <div id="win-hero" class="win-hero"></div>
       <div id="win-route" class="win-route"></div>
+      <div id="r-wins" class="r-wins"></div>
       <h3 class="rl-title">Alle Spieler</h3>
       <ol id="r-list" class="rlist"></ol>
       <button id="btn-again" class="btn btn-primary btn-block btn-big host-only">Nächste Runde</button>
