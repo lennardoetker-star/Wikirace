@@ -558,3 +558,64 @@ body.toc-avail #btn-toc { display: inline-flex; }
   .win-stats { flex-wrap: nowrap; gap: 8px; }
   .field-label.inline { min-width: 0; width: 100%; }
 }
+
+/* ================= Lobby aufgeräumt ================= */
+.lobby-grid { grid-template-columns: 300px minmax(0, 1fr); }
+.lobby-main { display: grid; gap: 20px; min-width: 0; }
+.players-panel .sub-head {
+  display: flex; align-items: center; justify-content: space-between; margin: 16px 0 6px; padding-top: 12px;
+  border-top: 1px solid var(--border-soft); font-size: .8rem; font-weight: 700; color: var(--subtle); text-transform: uppercase; letter-spacing: .06em;
+}
+.players-panel .f-empty { font-size: .82rem; }
+
+/* Route */
+.route-panel .panel-head { margin-bottom: 10px; }
+.cat-row { margin: 0 0 16px; }
+.cat-row .chips { gap: 5px; }
+.cat-row .chip { padding: 3px 10px; font-size: .82rem; }
+.cat-row .used-info { display: block; padding: 0; margin: 6px 0 0; font-size: .78rem; }
+.route-search { min-height: 36px; padding: 6px 10px; border-color: var(--border-soft); background: var(--bg); }
+.route-search:focus { background: var(--surface); }
+.route-panel .btn-big { margin-top: 18px; }
+.route-panel .wait { margin-top: 18px; }
+
+/* Einstellungen als Liste */
+.settings-panel .panel-head { margin-bottom: 4px; }
+.set-list { display: grid; }
+.set-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap;
+  padding: 12px 0; border-top: 1px solid var(--border-soft);
+}
+.set-row:first-child { border-top: 0; }
+.set-label { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 220px; line-height: 1.35; }
+.set-label b { font-size: .95rem; }
+label.set-row.switch { background: none; border: 0; border-top: 1px solid var(--border-soft); border-radius: 0; margin: 0; padding: 12px 0; cursor: pointer; }
+label.set-row.switch:has(input:disabled) { cursor: default; }
+label.set-row.switch input:disabled + .switch-ui { opacity: .55; }
+.set-row.mine { background: color-mix(in srgb, var(--blue-soft) 45%, transparent); margin: 6px -12px 0; padding: 12px; border-radius: var(--r); border-top: 0; }
+
+/* Segment-Umschalter */
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border-soft); }
+.seg button {
+  font: inherit; font-size: .86rem; font-weight: 600; color: var(--muted); background: transparent; border: 0; border-radius: 7px;
+  padding: 6px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+}
+.seg button:hover:not(:disabled) { color: var(--text); }
+.seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 0 0 1px var(--border-soft); }
+.seg button.on .ico { color: var(--blue); }
+.seg button:disabled { cursor: default; }
+.seg button:disabled:not(.on) { opacity: .6; }
+.seg .ico { width: 16px; height: 16px; margin: 0; }
+:root[data-theme="dark"] .seg button.on { background: var(--surface-2); }
+
+/* Handy: Code → Route → Einstellungen → Spieler */
+@media (max-width: 900px) {
+  .lobby-grid { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
+  .lobby-side, .lobby-main { display: contents; }
+  .code-panel { order: 1; } .route-panel { order: 2; } .settings-panel { order: 3; } .players-panel { order: 4; }
+}
+@media (max-width: 600px) {
+  .set-row .seg { width: 100%; }
+  .set-row .seg button { flex: 1; justify-content: center; padding: 7px 8px; }
+  .set-row.mine { margin: 6px -8px 0; padding: 12px 8px; }
+}

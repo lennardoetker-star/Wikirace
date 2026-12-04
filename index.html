@@ -131,119 +131,112 @@
             <button id="btn-qr" class="btn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2zM16 16h2v2h-2z"/></svg> QR-Code</button>
           </div>
         </div>
-        <div class="panel">
+        <div class="panel players-panel">
           <div class="panel-head"><h2>Spieler</h2><span id="player-count" class="count"></span></div>
           <div id="wins-box" class="wins-box" hidden></div>
           <ul id="lobby-players" class="plist"></ul>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><h2>Freunde einladen</h2><button id="btn-friends-refresh2" class="btn btn-quiet btn-small" title="Aktualisieren"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
+          <div class="sub-head"><span>Freunde einladen</span><button id="btn-friends-refresh2" class="btn btn-quiet btn-small" title="Aktualisieren"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
           <ul id="invite-list" class="flist"></ul>
         </div>
       </aside>
 
-      <main class="lobby-main panel">
-        <div class="panel-head"><h2>Spielmodus</h2><span id="host-hint" class="muted small"></span></div>
-        <div class="mode-cards" id="set-mode">
-          <button class="mode-card" data-v="speed">
-            <span class="mode-icon"><svg class="ico" aria-hidden="true"><use href="#i-timer"/></svg></span>
-            <span class="mode-title">Auf Zeit</span>
-            <span class="mode-desc">Wer das Ziel zuerst erreicht, gewinnt – dann ist die Runde sofort vorbei.</span>
-          </button>
-          <button class="mode-card" data-v="clicks">
-            <span class="mode-icon"><svg class="ico" aria-hidden="true"><use href="#i-pointer"/></svg></span>
-            <span class="mode-title">Wenigste Klicks</span>
-            <span class="mode-desc">Wer mit den wenigsten Klicks ankommt, gewinnt. Die Runde läuft, bis alle fertig sind oder die Zeit um ist.</span>
-          </button>
-        </div>
-
-        <label class="switch host-only live-switch">
-          <input type="checkbox" id="set-live">
-          <span class="switch-ui" aria-hidden="true"></span>
-          <span class="switch-text"><b>Mitspieler live im Artikel zeigen</b><br><span class="muted small">Ist jemand im selben Artikel, siehst du, wo er gerade liest</span></span>
-        </label>
-        <p id="live-hint" class="route-hint" hidden><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg> Live-Anzeige ist an: Im selben Artikel siehst du, wo die anderen gerade lesen.</p>
-
-        <div id="time-row" class="sub-row">
-          <span class="field-label inline">Zeitlimit</span>
-          <div class="chips" id="set-time">
-            <button class="chip" data-v="3">3 min</button>
-            <button class="chip" data-v="5">5 min</button>
-            <button class="chip" data-v="10">10 min</button>
-            <button class="chip" data-v="15">15 min</button>
-            <button class="chip" data-v="30">30 min</button>
+      <main class="lobby-main">
+        <!-- Route: das Wichtigste zuerst -->
+        <section class="panel route-panel">
+          <div class="panel-head"><h2>Route</h2>
+            <div class="route-only dice">
+              <button id="btn-random" class="btn btn-small"><svg class="ico" aria-hidden="true"><use href="#i-dice"/></svg> Zufällig</button>
+              <button id="btn-random-hard" class="btn btn-small" title="Komplett zufällige Artikel – oft sehr schwer"><svg class="ico" aria-hidden="true"><use href="#i-flame"/></svg> Schwer</button>
+            </div>
           </div>
-        </div>
+          <div class="cat-row route-only">
+            <div class="chips" id="set-cat" title="Aus welchen Themen gewürfelt wird – mehrere gleichzeitig möglich">
+              <button class="chip" data-v="all"><svg class="ico" aria-hidden="true"><use href="#i-sparkles"/></svg> Alle</button>
+              <button class="chip" data-v="music"><svg class="ico" aria-hidden="true"><use href="#i-music"/></svg> Musik</button>
+              <button class="chip" data-v="film"><svg class="ico" aria-hidden="true"><use href="#i-film"/></svg> Film &amp; Serie</button>
+              <button class="chip" data-v="companies"><svg class="ico" aria-hidden="true"><use href="#i-building"/></svg> Firmen</button>
+              <button class="chip" data-v="stars"><svg class="ico" aria-hidden="true"><use href="#i-star"/></svg> Stars</button>
+              <button class="chip" data-v="places"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg> Städte &amp; Länder</button>
+              <button class="chip" data-v="politics"><svg class="ico" aria-hidden="true"><use href="#i-landmark"/></svg> Politiker</button>
+              <button class="chip" data-v="general"><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg> Allgemein</button>
+            </div>
+            <span id="used-info" class="muted small used-info"></span>
+          </div>
+          <p id="wlang-hint" class="route-hint warn" hidden></p>
+          <div class="route">
+            <div class="route-slot">
+              <div class="eyebrow" id="eyebrow-start">Start</div>
+              <div class="acard-wrap">
+                <div id="card-start" class="acard"></div>
+                <div class="acard-tools route-only" data-slot="start" hidden>
+                  <button class="tool" data-reroll="start" title="Nur den Start neu würfeln"><svg class="ico" aria-hidden="true"><use href="#i-dice"/></svg></button>
+                  <button class="tool" data-block="start" title="Diesen Artikel sperren – wird nie wieder vorgeschlagen"><svg class="ico" aria-hidden="true"><use href="#i-ban"/></svg></button>
+                </div>
+              </div>
+              <input id="in-start" class="route-only route-search" placeholder="Start suchen …" list="dl-start" spellcheck="false">
+              <datalist id="dl-start"></datalist>
+            </div>
+            <div class="route-arrow">→</div>
+            <div class="route-slot">
+              <div class="eyebrow" id="eyebrow-target">Ziel</div>
+              <div class="acard-wrap">
+                <div id="card-target" class="acard"></div>
+                <div class="acard-tools route-only" data-slot="target" hidden>
+                  <button class="tool" data-reroll="target" title="Nur das Ziel neu würfeln"><svg class="ico" aria-hidden="true"><use href="#i-dice"/></svg></button>
+                  <button class="tool" data-block="target" title="Diesen Artikel sperren – wird nie wieder vorgeschlagen"><svg class="ico" aria-hidden="true"><use href="#i-ban"/></svg></button>
+                </div>
+              </div>
+              <input id="in-target" class="route-only route-search" placeholder="Ziel suchen …" list="dl-target" spellcheck="false">
+              <datalist id="dl-target"></datalist>
+            </div>
+          </div>
 
-        <div class="sub-row">
-          <span class="field-label inline">Deine Wikipedia</span>
-          <div class="chips" id="set-wlang">
-            <button class="chip" data-v="de"><span class="lang-badge">DE</span> Deutsch</button>
-            <button class="chip" data-v="en"><span class="lang-badge">EN</span> English</button>
-          </div>
-          <span class="muted small wlang-note">Stellt jeder für sich ein</span>
-        </div>
+          <div id="route-diff" class="route-diff" hidden></div>
 
-        <div class="panel-head route-head"><h2>Route</h2>
-          <div class="route-only dice">
-            <button id="btn-random" class="btn btn-small"><svg class="ico" aria-hidden="true"><use href="#i-dice"/></svg> Zufällig</button>
-            <button id="btn-random-hard" class="btn btn-small" title="Komplett zufällige Artikel – oft sehr schwer"><svg class="ico" aria-hidden="true"><use href="#i-flame"/></svg> Schwer</button>
-          </div>
-        </div>
-        <div class="sub-row cat-row route-only">
-          <span class="field-label inline">Thema</span>
-          <div class="chips" id="set-cat">
-            <button class="chip" data-v="all"><svg class="ico" aria-hidden="true"><use href="#i-sparkles"/></svg> Alle</button>
-            <button class="chip" data-v="music"><svg class="ico" aria-hidden="true"><use href="#i-music"/></svg> Musik</button>
-            <button class="chip" data-v="film"><svg class="ico" aria-hidden="true"><use href="#i-film"/></svg> Film &amp; Serie</button>
-            <button class="chip" data-v="companies"><svg class="ico" aria-hidden="true"><use href="#i-building"/></svg> Firmen</button>
-            <button class="chip" data-v="stars"><svg class="ico" aria-hidden="true"><use href="#i-star"/></svg> Stars</button>
-            <button class="chip" data-v="places"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg> Städte &amp; Länder</button>
-            <button class="chip" data-v="politics"><svg class="ico" aria-hidden="true"><use href="#i-landmark"/></svg> Politiker</button>
-            <button class="chip" data-v="general"><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg> Allgemein</button>
-          </div>
-          <span class="muted small cat-note">Mehrere gleichzeitig wählbar</span>
-          <span id="used-info" class="muted small used-info"></span>
-        </div>
-        <label class="switch host-only">
-          <input type="checkbox" id="set-openroute">
-          <span class="switch-ui" aria-hidden="true"></span>
-          <span class="switch-text"><b>Alle dürfen Start &amp; Ziel wählen</b><br><span class="muted small">Mitspieler können Artikel suchen und würfeln</span></span>
-        </label>
-        <p id="route-open-hint" class="route-hint" hidden><svg class="ico" aria-hidden="true"><use href="#i-unlock"/></svg> Der Host hat die Route freigegeben – du darfst Start und Ziel mit aussuchen.</p>
-        <p id="wlang-hint" class="route-hint warn" hidden></p>
-        <div class="route">
-          <div class="route-slot">
-            <div class="eyebrow" id="eyebrow-start">Start</div>
-            <div class="acard-wrap">
-              <div id="card-start" class="acard"></div>
-              <div class="acard-tools route-only" data-slot="start" hidden>
-                <button class="tool" data-reroll="start" title="Nur den Start neu würfeln"><svg class="ico" aria-hidden="true"><use href="#i-dice"/></svg></button>
-                <button class="tool" data-block="start" title="Diesen Artikel sperren – wird nie wieder vorgeschlagen"><svg class="ico" aria-hidden="true"><use href="#i-ban"/></svg></button>
+          <button id="btn-start" class="btn btn-primary btn-block btn-big host-only">Rennen starten</button>
+          <p id="wait-host" class="wait"><span class="dot-pulse"></span> Warte auf den Host …</p>
+        </section>
+
+        <!-- Einstellungen: ruhige Liste -->
+        <section class="panel settings-panel">
+          <div class="panel-head"><h2>Einstellungen</h2><span id="host-hint" class="muted small"></span></div>
+          <div class="set-list">
+            <div class="set-row">
+              <div class="set-label"><b>Spielmodus</b><span id="mode-desc" class="muted small"></span></div>
+              <div class="seg" id="set-mode">
+                <button data-v="speed"><svg class="ico" aria-hidden="true"><use href="#i-timer"/></svg> Auf Zeit</button>
+                <button data-v="clicks"><svg class="ico" aria-hidden="true"><use href="#i-pointer"/></svg> Wenigste Klicks</button>
               </div>
             </div>
-            <input id="in-start" class="route-only" placeholder="Startartikel suchen…" list="dl-start" spellcheck="false">
-            <datalist id="dl-start"></datalist>
-          </div>
-          <div class="route-arrow">→</div>
-          <div class="route-slot">
-            <div class="eyebrow" id="eyebrow-target">Ziel</div>
-            <div class="acard-wrap">
-              <div id="card-target" class="acard"></div>
-              <div class="acard-tools route-only" data-slot="target" hidden>
-                <button class="tool" data-reroll="target" title="Nur das Ziel neu würfeln"><svg class="ico" aria-hidden="true"><use href="#i-dice"/></svg></button>
-                <button class="tool" data-block="target" title="Diesen Artikel sperren – wird nie wieder vorgeschlagen"><svg class="ico" aria-hidden="true"><use href="#i-ban"/></svg></button>
+            <div class="set-row" id="time-row">
+              <div class="set-label"><b>Zeitlimit</b><span class="muted small">Danach ist die Runde vorbei</span></div>
+              <div class="seg" id="set-time">
+                <button class="chip" data-v="3">3</button>
+                <button class="chip" data-v="5">5</button>
+                <button class="chip" data-v="10">10</button>
+                <button class="chip" data-v="15">15</button>
+                <button class="chip" data-v="30">30 min</button>
               </div>
             </div>
-            <input id="in-target" class="route-only" placeholder="Zielartikel suchen…" list="dl-target" spellcheck="false">
-            <datalist id="dl-target"></datalist>
+            <label class="set-row switch live-switch">
+              <div class="set-label"><b>Live-Anzeige</b><span class="muted small">Im selben Artikel sehen, wo die anderen lesen</span></div>
+              <input type="checkbox" id="set-live">
+              <span class="switch-ui" aria-hidden="true"></span>
+            </label>
+            <label class="set-row switch route-switch">
+              <div class="set-label"><b>Alle dürfen Start &amp; Ziel wählen</b><span class="muted small">Mitspieler können suchen, würfeln und sperren</span></div>
+              <input type="checkbox" id="set-openroute">
+              <span class="switch-ui" aria-hidden="true"></span>
+            </label>
+            <div class="set-row mine">
+              <div class="set-label"><b>Deine Wikipedia</b><span class="muted small">Stellt jeder für sich ein</span></div>
+              <div class="seg" id="set-wlang">
+                <button class="chip" data-v="de"><span class="lang-badge">DE</span> Deutsch</button>
+                <button class="chip" data-v="en"><span class="lang-badge">EN</span> English</button>
+              </div>
+            </div>
           </div>
-        </div>
-
-        <div id="route-diff" class="route-diff" hidden></div>
-
-        <button id="btn-start" class="btn btn-primary btn-block btn-big host-only">Rennen starten</button>
-        <p id="wait-host" class="wait"><span class="dot-pulse"></span> Warte auf den Host…</p>
+        </section>
       </main>
     </div>
   </section>

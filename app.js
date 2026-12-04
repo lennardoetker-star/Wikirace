@@ -1279,7 +1279,10 @@
       return playerRow(p, extra);
     }).join('');
     renderInviteList();
-    $$('#set-mode .mode-card').forEach((b) => { b.classList.toggle('on', b.dataset.v === st.mode); b.disabled = !isHost(); });
+    $$('#set-mode button').forEach((b) => { b.classList.toggle('on', b.dataset.v === st.mode); b.disabled = !isHost(); });
+    $('#mode-desc').textContent = st.mode === 'clicks'
+      ? 'Wenigste Klicks gewinnen – läuft, bis alle fertig sind oder die Zeit um ist'
+      : 'Wer zuerst ankommt, gewinnt – dann ist die Runde vorbei';
     $$('#set-wlang .chip').forEach((b) => b.classList.toggle('on', b.dataset.v === myWL()));
     {
       const my = myWL(), l = lang();
@@ -1295,6 +1298,8 @@
     renderCard('target', st.target);
     $('#set-openroute').checked = !!st.openRoute;
     $('#set-live').checked = !!st.live;
+    $('#set-live').disabled = !isHost();
+    $('#set-openroute').disabled = !isHost();
     {
       const cats = curCats(), all = cats.length === CAT_KEYS.length;
       $$('#set-cat .chip').forEach((b) => b.classList.toggle('on', b.dataset.v === 'all' ? all : !all && cats.includes(b.dataset.v)));
@@ -1315,12 +1320,10 @@
       box.hidden = !total;
       if (total) box.innerHTML = `${I('trophy')}<span class="wb-text">${total} ${total === 1 ? 'Runde' : 'Runden'} gewertet</span>${isHost() ? '<button class="link-btn" data-reset-wins>zurücksetzen</button>' : ''}`;
     }
-    $('#live-hint').hidden = isHost() || !st.live;
-    $('#route-open-hint').hidden = isHost() || !st.openRoute;
     const by = (who) => (who && (st.openRoute || who !== (S.players.find((p) => p.id === S.hostId) || {}).name) ? ` <span class="by">· gewählt von ${esc(who)}</span>` : '');
     $('#eyebrow-start').innerHTML = 'Start' + by(st.startBy);
     $('#eyebrow-target').innerHTML = 'Ziel' + by(st.targetBy);
-    $('#host-hint').textContent = isHost() ? '' : 'Nur der Host kann Einstellungen ändern';
+    $('#host-hint').textContent = isHost() ? '' : 'Ändern kann nur der Host';
     $('#btn-start').disabled = !(st.start && st.target);
     $('#wait-host').hidden = isHost();
   }
