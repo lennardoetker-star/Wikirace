@@ -537,6 +537,18 @@
     const pinned = tocHeads.length > 0 && !tocHidden() && doc.defaultView.innerWidth >= 1000;
     doc.documentElement.classList.toggle('wr-toc-pinned', pinned);
     if (pinned) doc.documentElement.classList.remove('wr-toc-open');
+    document.body.classList.toggle('toc-avail', tocHeads.length > 0 && !pinned);
+  }
+
+  // Verzeichnis öffnen (Knopf neben der Überschrift oder in der Spielleiste)
+  function openToc() {
+    const doc = frame.contentDocument;
+    if (!doc || !tocHeads.length) return;
+    if (doc.defaultView.innerWidth >= 1000 && tocHidden()) { store.set('wr_toc_hidden', null); layoutToc(doc); }
+    else doc.documentElement.classList.toggle('wr-toc-open');
+    // aktuellen Abschnitt in der Liste sichtbar machen
+    const nav = doc.getElementById('wr-toc'), act = doc.querySelector('#wr-toc-list li.active');
+    if (nav && act) nav.scrollTop = Math.max(0, act.offsetTop - nav.clientHeight / 3);
   }
 
   function buildToc(doc) {
@@ -609,11 +621,7 @@
     const doc = frame.contentDocument;
     const html = doc.documentElement;
     const target = e.target;
-    if (target.closest('[data-toc-open]')) {
-      if (doc.defaultView.innerWidth >= 1000 && tocHidden()) { store.set('wr_toc_hidden', null); layoutToc(doc); }
-      else html.classList.add('wr-toc-open');
-      return true;
-    }
+    if (target.closest('[data-toc-open]')) { openToc(); return true; }
     if (target.closest('[data-toc-close]')) {
       if (html.classList.contains('wr-toc-open')) html.classList.remove('wr-toc-open');
       else { store.set('wr_toc_hidden', '1'); layoutToc(doc); }
@@ -716,6 +724,7 @@
     }
   }
 
+  $('#btn-toc').onclick = () => openToc();
   $('#btn-back').onclick = () => {
     if (stack.length < 2) return toast('Du bist schon am Start.');
     if (!canPlay() || busy) return;

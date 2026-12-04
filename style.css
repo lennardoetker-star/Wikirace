@@ -464,6 +464,10 @@ body:not(.can-route) .route-only { display: none !important; }
   #sidebar-close { display: inline-block; }
 }
 @media (min-width: 721px) { #btn-players { display: none; } }
+/* Inhaltsverzeichnis-Knopf in der Spielleiste: immer erreichbar, wenn das Verzeichnis nicht ohnehin daneben steht */
+#btn-toc { display: none; align-items: center; justify-content: center; padding-left: 9px; padding-right: 9px; }
+body.toc-avail #btn-toc { display: inline-flex; }
+.ico.fill { fill: currentColor; stroke: none; width: 18px; height: 18px; }
 @media (max-width: 600px) {
   .lobby-side { grid-template-columns: 1fr; }
   .mode-cards { grid-template-columns: 1fr; }
